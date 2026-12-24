@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twiggy Genie — Safe AI Food Ordering</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">🧞</span>
+      <div>
+        <h1>Twiggy Genie</h1>
+        <p class="subtitle">Diet &amp; Allergen-Safe AI Food Ordering · MCP + Guardrails</p>
+      </div>
+    </div>
+
+    <div class="auth-bar" id="authBar">
+      <div id="loggedOutControls" class="auth-controls">
+        <button class="btn btn-chip" onclick="demoLogin('veg@twiggy.local')">Veg (BLR · Peanut)</button>
+        <button class="btn btn-chip" onclick="demoLogin('jain@twiggy.local')">Jain (BOM)</button>
+        <button class="btn btn-chip" onclick="demoLogin('nonveg@twiggy.local')">Non-Veg (CHN · Shellfish)</button>
+        <input id="emailInput" type="email" placeholder="email" />
+        <input id="passwordInput" type="password" placeholder="password" />
+        <button class="btn btn-primary" onclick="manualLogin()">Login</button>
+      </div>
+      <div id="loggedInProfile" class="profile-pill hidden">
+        <span id="profileSummary"></span>
+        <button class="btn btn-ghost" onclick="logout()">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="split-layout">
+    <!-- Left: Chat -->
+    <section class="panel chat-panel">
+      <div class="panel-header">
+        <h2>Genie Chat</h2>
+        <div class="quick-prompts">
+          <button class="btn btn-xs" onclick="sendQuick('Order something spicy under 300 in under 30 mins')">Spicy &lt; ₹300</button>
+          <button class="btn btn-xs" onclick="sendQuick('Get me a light jain lunch')">Light Jain</button>
+          <button class="btn btn-xs" onclick="sendQuick('I want prawn curry')">Prawn Curry (Test Block)</button>
+          <button class="btn btn-xs" onclick="sendQuick('Preview my order')">Preview Order</button>
+        </div>
+      </div>
+
+      <div id="chatMessages" class="chat-messages">
+        <div class="msg msg-system">
+          Select a demo profile above (or log in) to start ordering safely with Twiggy Genie.
+        </div>
+      </div>
+
+      <form id="chatForm" class="chat-input-row" onsubmit="handleChatSubmit(event)">
+        <input id="chatInput" type="text" placeholder="Ask Twiggy Genie (e.g., 'spicy veg dinner under 300')..." autocomplete="off" />
+        <button type="submit" id="sendBtn" class="btn btn-primary">Send</button>
+      </form>
+    </section>
+
+    <!-- Right: Cart + Trace -->
+    <aside class="right-column">
+      <section class="panel cart-panel">
+        <div class="panel-header">
+          <h2>Live Cart &amp; Order</h2>
+          <button class="btn btn-xs btn-ghost" onclick="refreshCart()">Refresh</button>
+        </div>
+        <div id="cartContent" class="cart-body">
+          <p class="muted">Cart is empty.</p>
+        </div>
+        <div id="orderStatusBox" class="order-box hidden"></div>
+      </section>
+
+      <section class="panel trace-panel">
+        <div class="panel-header">
+          <h2>Tool-Call &amp; Guardrail Trace</h2>
+          <span id="traceCount" class="badge">0 calls</span>
+        </div>
+        <div id="traceList" class="trace-list">
+          <p class="muted">Tool calls and guardrail blocks will appear here.</p>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

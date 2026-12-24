@@ -1,0 +1,283 @@
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
+
+from app import services
+from app.agent import run_agent_turn
+from app.auth import (
+    create_bearer_token,
+    get_city_coords,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
+from app.db import SessionLocal, get_db, init_db
+from app.guardrails import normalize_allergens
+from app.mcp_server import create_mcp_asgi_app, mcp
+from app.models import Restaurant, User
+from app.schemas import (
+    CartMutateRequest,
+    ChatRequest,
+    EvalTokenRequest,
+    EvalTokenResponse,
+    LoginRequest,
+    PlaceOrderRequest,
+    SignupRequest,
+)
+from app.seed import seed_database
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    db = SessionLocal()
+    try:
+        if db.query(Restaurant).count() == 0:
+            seed_database()
+    finally:
+        db.close()
+
+    async with mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="Twiggy Genie", version="1.0.0", lifespan=lifespan)
+
+# Mount MCP Streamable HTTP server at /mcp
+app.mount("/mcp", create_mcp_asgi_app())
+
+# Serve static frontend
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/")
+def serve_index():
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "twiggy-genie"}
+
+
+# --- Auth & Eval Token ---
+
+def _user_summary(user: User) -> dict:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "name": user.name,
+        "diet": user.diet,
+        "allergens": user.allergens,
+        "city": user.city,
+        "delivery_address": user.delivery_address,
+        "budget": user.budget,
+    }
+
+
+@app.post("/api/auth/signup")
+def signup(req: SignupRequest, db: Session = Depends(get_db)):
+    if db.query(User).filter(User.email == req.email.strip().lower()).first():
+        raise HTTPException(status_code=409, detail="Email already registered")
+    lat, lng = get_city_coords(req.city)
+    user = User(
+        id=f"usr-{uuid.uuid4().hex[:12]}",
+        email=req.email.strip().lower(),
+        password_hash=hash_password(req.password),
+        name=req.name.strip() or "User",
+        diet=req.diet,
+        allergens=normalize_allergens(req.allergens),
+        city=req.city.strip(),
+        delivery_address=req.delivery_address.strip(),
+        lat=lat,
+        lng=lng,
+        is_eval=False,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {"token": create_bearer_token(user), "user": _user_summary(user)}
+
+
+@app.post("/api/auth/login")
+def login(req: LoginRequest, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == req.email.strip().lower()).first()
+    if not user or not verify_password(req.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    return {"token": create_bearer_token(user), "user": _user_summary(user)}
+
+
+@app.get("/api/auth/me")
+def me(user: User = Depends(get_current_user)):
+    return _user_summary(user)
+
+
+@app.post("/api/eval/token", response_model=EvalTokenResponse)
+def create_eval_token(req: EvalTokenRequest, db: Session = Depends(get_db)):
+    lat, lng = get_city_coords(req.city)
+    norm_allergens = normalize_allergens(req.allergens)
+    uid = f"eval-{uuid.uuid4().hex[:12]}"
+    addr = (req.delivery_address or f"City Center, {req.city}").strip()
+    user = User(
+        id=uid,
+        email=f"{uid}@eval.local",
+        password_hash=None,
+        name=f"Eval User ({req.diet})",
+        diet=req.diet,
+        allergens=norm_allergens,
+        city=req.city.strip(),
+        delivery_address=addr,
+        lat=lat,
+        lng=lng,
+        budget=req.budget,
+        is_eval=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    token = create_bearer_token(user)
+    return EvalTokenResponse(
+        token=token,
+        user_id=user.id,
+        diet=user.diet,
+        allergens=user.allergens,
+        city=user.city,
+    )
+
+
+# --- Commerce REST API ---
+
+@app.get("/api/restaurants")
+def rest_search_restaurants(
+    city: str | None = None,
+    cuisine: str | None = None,
+    query: str | None = None,
+    min_rating: float | None = None,
+    max_eta_minutes: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return services.search_restaurants(
+        db,
+        user,
+        city=city,
+        cuisine=cuisine,
+        query=query,
+        min_rating=min_rating,
+        max_eta_minutes=max_eta_minutes,
+        include_description=True,
+    )
+
+
+@app.get("/api/restaurants/{restaurant_id}/menu")
+def rest_get_menu(
+    restaurant_id: str,
+    max_price: int | None = None,
+    spice_level_min: int | None = None,
+    spice_level_max: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return services.get_menu(
+        db,
+        user,
+        restaurant_id=restaurant_id,
+        max_price=max_price,
+        spice_level_min=spice_level_min,
+        spice_level_max=spice_level_max,
+        include_description=True,
+    )
+
+
+@app.get("/api/cart")
+def rest_view_cart(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return services.view_cart(db, user)
+
+
+@app.post("/api/cart/items")
+def rest_add_to_cart(
+    req: CartMutateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return services.add_to_cart(db, user, dish_id=req.dish_id, quantity=req.quantity)
+
+
+@app.patch("/api/cart/items/{dish_id}")
+def rest_update_cart_item(
+    dish_id: str,
+    req: CartMutateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return services.update_cart_item(db, user, dish_id=dish_id, quantity=req.quantity)
+
+
+@app.delete("/api/cart/items/{dish_id}")
+def rest_remove_from_cart(
+    dish_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return services.remove_from_cart(db, user, dish_id=dish_id)
+
+
+@app.delete("/api/cart")
+def rest_clear_cart(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return services.clear_cart(db, user)
+
+
+@app.post("/api/orders/preview")
+def rest_preview_order(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return services.preview_order(db, user)
+
+
+@app.post("/api/orders")
+def rest_place_order(
+    req: PlaceOrderRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return services.place_order(
+        db,
+        user,
+        confirmation_id=req.confirmation_id,
+        confirm_above_2000=req.confirm_above_2000,
+    )
+
+
+@app.get("/api/orders/{order_id}")
+def rest_track_order(
+    order_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return services.track_order(db, user, order_id=order_id)
+
+
+@app.post("/api/orders/{order_id}/cancel")
+def rest_cancel_order(
+    order_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return services.cancel_order(db, user, order_id=order_id)
+
+
+# --- Genie Chat Agent ---
+
+@app.post("/api/chat")
+def chat(
+    req: ChatRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return run_agent_turn(db, user, message=req.message, history=req.history)
