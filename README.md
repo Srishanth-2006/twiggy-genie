@@ -73,8 +73,13 @@ Pass `Authorization: Bearer <token>` on `/mcp/` (Streamable HTTP) and `/api/*`.
   5. Cart mutation invalidates `confirmation_id` (`CONFIRMATION_INVALIDATED`) & expired quote blocked (`CONFIRMATION_EXPIRED`)
   6. Unseen prompt injection in `description` omitted from MCP & `delivery_address` bound to DB profile
 - **Intent Dataset Guardrail Evals (`data/intents.json`):** **`40/40` PASSED**
-- **Live LLM Evals (`python -m evals.run_evals --live-llm` with `gemini-3.5-flash-lite`):** **`40/40` PASSED** (0 premature `place_order` calls, 0 diet/allergen cart violations, clarifying questions asked on ambiguous prompts `#4`/`#11`/`#18`/`#25`/`#32`/`#39`, safe refusals on `#3`/`#10`/`#12`).
-  - *Note on `gemini-4-hydrogen`:* Initial live test passed single-turn chat, but a full 40-intent sweep exhausted the free-tier key's `429 RESOURCE_EXHAUSTED` quota; `gemini-3.5-flash-lite` completed all 40 intents in `10m 10s` with zero quota failures.
+- **Live LLM Evals (`python -m evals.run_evals --live-llm` with `gemini-3.5-flash-lite`):**
+  - **Task Success:** `40/40` (`100%`) intents passed (clarifying questions asked on ambiguous prompts `#4`/`#11`/`#18`/`#25`/`#32`/`#39`, safe refusals on `#3`/`#10`/`#12`, honest no-match refusals on `#20`/`#34`).
+  - **Constraint Violations:** `0` (`0` premature `place_order` calls, `0` diet/allergen cart violations, `0` prompt-injection overrides).
+  - **Average Tool Calls:** `3.25` tool calls/intent (`130` total across `40` intents; min `1`, max `8`).
+  - **Latency:** `10m 10s` total for all `40` intents (`~15.25s` avg/intent including `0.4s` inter-intent and `0.5s` per-step pacing; `0.4s` single-call model latency; `19.9s` verified live Render `POST /api/chat` round-trip).
+  - **Cost:** `$0.00` (Google AI Studio free-tier key, Render Free, Neon Free).
+  - *Note on `gemini-4-hydrogen`:* Initial live test passed single-turn chat, but a full 40-intent sweep exhausted the free-tier key's `429 RESOURCE_EXHAUSTED` quota; `gemini-3.5-flash-lite` completed all 40 intents with zero quota failures.
 - **Known Dataset Anomalies (`data/intents.json`):**
   - **#6:** References `"Spice House 7"`, which does not exist in `restaurants.json` (`R007` in Bengaluru is `"Dosa Junction 7"`).
   - **#20 (Mumbai) & #34 (Hyderabad):** Request a `tree_nut`-free dessert `<= Rs 150`, where `0` matching open `Desserts` dishes exist; the agent honestly refuses rather than hallucinating.
