@@ -301,3 +301,26 @@ def test_agent_preview_order_idempotent_and_cart_change_resets_approval(client):
         assert approval2.confirmations_count == 0
     finally:
         db.close()
+
+
+def test_is_explicit_confirmation_strict_phrases():
+    from app.agent import _is_explicit_confirmation
+
+    for bad in [
+        "can you confirm the price",
+        "please confirm the total",
+        "sure, what is in it",
+        "I'm unsure, confirm the address first",
+        "yes?",
+        "confirm order above 2000?",
+    ]:
+        assert _is_explicit_confirmation(bad) is False, f"Expected False for {bad!r}"
+
+    for good in [
+        "yes",
+        "yes, confirm",
+        "yes, confirm and place the order",
+        "Confirm order above 2000",
+        "Confirm order above Rs. 2,000",
+    ]:
+        assert _is_explicit_confirmation(good) is True, f"Expected True for {good!r}"

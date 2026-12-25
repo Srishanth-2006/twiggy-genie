@@ -40,3 +40,7 @@ flowchart LR
    - Because `dishes.json` has `739` duplicate dish-name collisions within the same restaurant, all cart, quote, and order operations key strictly on `dish_id`, never `name`.
 7. **Render Free Host Header & Lifespan:**
    - `MCPServer.streamable_http_app` is configured with `stateless_http=True` and `TransportSecuritySettings(enable_dns_rebinding_protection=False, validate_host=False, validate_origin=False)` so Render's proxy hostname does not trigger `421 Invalid Host header`, and `mcp.session_manager.run()` is entered inside FastAPI's `lifespan`.
+
+## Known Limitations
+- **Bare `"yes"` During an Active Quote:** `_is_explicit_confirmation` matches standalone `"yes"` / `"sure"` when an active unexpired `OrderQuote` exists—so a bare `"yes"` answering an unrelated assistant question while a quote is open still increments `QuoteApproval.confirmations_count`.
+- **Non-Atomic Quote Consumption Under Concurrency:** Concurrent simultaneous `place_order` calls for the same `confirmation_id` lack an atomic conditional `UPDATE ... WHERE status = 'ACTIVE'` guard, and `Order.confirmation_id` is not declared `unique=True` in the schema.

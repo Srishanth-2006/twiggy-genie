@@ -18,23 +18,16 @@ from app.models import CartItem, OrderQuote, QuoteApproval, Restaurant, User
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 FALLBACK_GEMINI_MODEL = "gemini-3.6-flash"
 
-_CONFIRM_POS_RE = re.compile(
-    r"\b(yes|yeah|yep|yup|confirm|confirmed|go ahead|place order|place the order|proceed|approved|sure|do it)\b",
-    re.I,
-)
-_CONFIRM_NEG_RE = re.compile(
-    r"(\?|\b(no|not|never|wait|hold on|cancel|stop|don't|dont|change|edit|swap|remove|add|make it|less|more|instead|find|search|preview)\b)",
-    re.I,
+_YES_RE = re.compile(
+    r"(?:(?:yes|yeah|yep|yup|sure)(?: please)?)?"
+    r"(?: ?(?:please )?(?:confirm(?:ed)?(?: (?:the |my )?order)?(?: above (?:rs |inr |₹)?2 ?000)?|go ahead|proceed|do it))?"
+    r"(?: ?(?:and )?place (?:the |my )?order)?"
 )
 
 
 def _is_explicit_confirmation(message: str) -> bool:
-    text = (message or "").strip()
-    if not text:
-        return False
-    if _CONFIRM_NEG_RE.search(text):
-        return False
-    return bool(_CONFIRM_POS_RE.search(text))
+    text = " ".join(re.sub(r'[,.!"]', " ", (message or "").lower()).split())
+    return bool(text) and _YES_RE.fullmatch(text) is not None
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -112,7 +105,7 @@ STRICT RULES:
    - Include the `confirmation_id` when summarizing a preview.
    - If an ACTIVE quote already matches the cart and the user did NOT ask to change items, do NOT call `add_to_cart` or `preview_order` again.
    - Never call `place_order` without first calling `preview_order` and waiting for explicit user confirmation on a separate turn.
-   - If `confirmations_count < required_confirmations`, ask for the next confirmation (mentioning the > Rs 2,000 extra check when `requires_reconfirm=True`) and do NOT call `place_order` yet.
+   - If `confirmations_count < required_confirmations`, ask the user to reply `"yes, confirm"` (or `"confirm order above 2000"` when `requires_reconfirm=True`, mentioning the > Rs 2,000 extra check) and do NOT call `place_order` yet.
    - If `confirmations_count >= required_confirmations` on a turn after quote creation, call `place_order` with that exact `confirmation_id`.
    - If the user modifies the cart, any previous `confirmation_id` is invalidated; call `preview_order` again.
 7. Be concise, accurate, and cite dish names, prices (in Rs), and ETAs from tool results only."""
