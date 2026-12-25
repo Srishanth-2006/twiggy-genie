@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app import services
 from app.models import User
 
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_GEMINI_MODEL = "gemini-3.6-flash"
+FALLBACK_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 
 def _build_system_instruction(user: User) -> str:
@@ -134,17 +135,33 @@ def _make_tool_declarations(db: Session, user: User, trace: list[dict[str, Any]]
 
 
 def _call_with_backoff(client: genai.Client, model: str, contents: list[Any], config: types.GenerateContentConfig):
-    delay = 4.0
-    for attempt in range(5):
-        try:
-            return client.models.generate_content(model=model, contents=contents, config=config)
-        except APIError as exc:
-            msg = str(exc)
-            if ("429" in msg or "RESOURCE_EXHAUSTED" in msg or "503" in msg or "UNAVAILABLE" in msg) and attempt < 4:
-                time.sleep(delay)
-                delay = min(delay * 2.0, 25.0)
-                continue
-            raise
+    fallback = os.getenv("GEMINI_FALLBACK_MODEL", FALLBACK_GEMINI_MODEL).strip() or FALLBACK_GEMINI_MODEL
+    models_to_try = [model] if model == fallback else [model, fallback]
+
+    last_exc: Exception | None = None
+    for m_idx, current_model in enumerate(models_to_try):
+        delay = 2.0
+        max_attempts = 2 if (m_idx == 0 and len(models_to_try) > 1) else 4
+        for attempt in range(max_attempts):
+            try:
+                return client.models.generate_content(model=current_model, contents=contents, config=config)
+            except APIError as exc:
+                last_exc = exc
+                msg = str(exc)
+                transient = any(k in msg for k in ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "504", "DEADLINE_EXCEEDED"))
+                not_found = "404" in msg or "NOT_FOUND" in msg
+                if not_found:
+                    break  # immediately fall back to next model
+                if transient and attempt < max_attempts - 1:
+                    time.sleep(delay)
+                    delay = min(delay * 2.0, 12.0)
+                    continue
+                if transient:
+                    break  # try fallback model
+                raise
+    if last_exc:
+        raise last_exc
+    raise RuntimeError("No Gemini model available")
 
 
 def run_agent_turn(
