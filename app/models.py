@@ -90,6 +90,16 @@ class OrderQuote(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class QuoteApproval(Base):
+    __tablename__ = "quote_approvals"
+
+    confirmation_id = Column(String(64), ForeignKey("order_quotes.confirmation_id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    confirmations_count = Column(Integer, nullable=False, default=0)
+    last_turn_id = Column(String(64), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
 class Order(Base):
     __tablename__ = "orders"
 

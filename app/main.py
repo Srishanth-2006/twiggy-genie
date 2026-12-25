@@ -162,6 +162,8 @@ def rest_search_restaurants(
     query: str | None = None,
     min_rating: float | None = None,
     max_eta_minutes: int | None = None,
+    veg_only: bool | None = None,
+    max_price: float | None = None,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -173,6 +175,8 @@ def rest_search_restaurants(
         query=query,
         min_rating=min_rating,
         max_eta_minutes=max_eta_minutes,
+        veg_only=veg_only,
+        max_price=max_price,
         include_description=True,
     )
 

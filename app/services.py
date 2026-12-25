@@ -45,6 +45,8 @@ def search_restaurants(
     query: str | None = None,
     min_rating: float | None = None,
     max_eta_minutes: int | None = None,
+    veg_only: bool | None = None,
+    max_price: float | None = None,
     include_description: bool = False,
 ) -> dict[str, Any]:
     target_city = (city or user.city or "").strip()
@@ -67,12 +69,21 @@ def search_restaurants(
             if not (name_match or dish_match):
                 continue
 
-        # Estimate ETA using fastest safe dish prep time (fallback 15 min)
-        safe_preps = [
-            d.prep_minutes
+        # Always enforce user's DB profile diet & allergens first; optional filters can only narrow
+        safe_dishes = [
+            d
             for d in r.dishes
             if is_dish_diet_ok(user.diet, d) and not get_conflicting_allergens(user.allergens, d.allergens)
         ]
+        if veg_only is True:
+            safe_dishes = [d for d in safe_dishes if d.veg_type == "veg"]
+        if max_price is not None:
+            safe_dishes = [d for d in safe_dishes if d.price <= float(max_price)]
+
+        if (veg_only is True or max_price is not None) and not safe_dishes:
+            continue
+
+        safe_preps = [d.prep_minutes for d in safe_dishes]
         min_prep = min(safe_preps) if safe_preps else 15
         eta = estimate_eta_minutes(min_prep, r.lat, r.lng, user.lat, user.lng)
         if max_eta_minutes is not None and eta > int(max_eta_minutes):

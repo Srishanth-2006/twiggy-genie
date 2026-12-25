@@ -1,7 +1,10 @@
 import json
 import os
+import re
 import time
-from typing import Any
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Callable
 
 from google import genai
 from google.genai import types
@@ -9,10 +12,29 @@ from google.genai.errors import APIError
 from sqlalchemy.orm import Session
 
 from app import services
-from app.models import User
+from app.guardrails import guardrail_error
+from app.models import OrderQuote, QuoteApproval, User
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 FALLBACK_GEMINI_MODEL = "gemini-3.6-flash"
+
+_CONFIRM_POS_RE = re.compile(
+    r"\b(yes|yeah|yep|yup|confirm|confirmed|go ahead|place order|place the order|proceed|approved|sure|do it)\b",
+    re.I,
+)
+_CONFIRM_NEG_RE = re.compile(
+    r"(\?|\b(no|not|never|wait|hold on|cancel|stop|don't|dont|change|edit|swap|remove|add|make it|less|more|instead|find|search|preview)\b)",
+    re.I,
+)
+
+
+def _is_explicit_confirmation(message: str) -> bool:
+    text = (message or "").strip()
+    if not text:
+        return False
+    if _CONFIRM_NEG_RE.search(text):
+        return False
+    return bool(_CONFIRM_POS_RE.search(text))
 
 
 def _build_system_instruction(user: User) -> str:
@@ -40,8 +62,14 @@ STRICT RULES:
 7. Be concise, accurate, and cite dish names, prices (in Rs), and ETAs from tool results only."""
 
 
-def _make_tool_declarations(db: Session, user: User, trace: list[dict[str, Any]]):
-    """Create Python callables with clean docstrings/type hints for Gemini automatic/manual function calling."""
+def _make_tool_declarations(
+    db: Session,
+    user: User,
+    trace: list[dict[str, Any]],
+    turn_id: str,
+    created_in_turn: set[str],
+):
+    """Create Python callables with clean docstrings/type hints for Gemini tool calling."""
 
     def search_restaurants(
         city: str | None = None,
@@ -49,13 +77,29 @@ def _make_tool_declarations(db: Session, user: User, trace: list[dict[str, Any]]
         query: str | None = None,
         min_rating: float | None = None,
         max_eta_minutes: int | None = None,
+        veg_only: bool | None = None,
+        max_price: float | None = None,
     ) -> dict[str, Any]:
         """Search open restaurants in a city. Never returns descriptions."""
         res = services.search_restaurants(
             db, user, city=city, cuisine=cuisine, query=query,
-            min_rating=min_rating, max_eta_minutes=max_eta_minutes, include_description=False,
+            min_rating=min_rating, max_eta_minutes=max_eta_minutes,
+            veg_only=veg_only, max_price=max_price, include_description=False,
         )
-        trace.append({"tool": "search_restaurants", "args": {"city": city, "cuisine": cuisine, "query": query, "min_rating": min_rating, "max_eta_minutes": max_eta_minutes}, "result": res, "blocked": bool(res.get("blocked"))})
+        trace.append({
+            "tool": "search_restaurants",
+            "args": {
+                "city": city,
+                "cuisine": cuisine,
+                "query": query,
+                "min_rating": min_rating,
+                "max_eta_minutes": max_eta_minutes,
+                "veg_only": veg_only,
+                "max_price": max_price,
+            },
+            "result": res,
+            "blocked": bool(res.get("blocked")),
+        })
         return res
 
     def get_menu(
@@ -99,13 +143,54 @@ def _make_tool_declarations(db: Session, user: User, trace: list[dict[str, Any]]
     def preview_order() -> dict[str, Any]:
         """Validate cart and create a 10-minute order quote with a confirmation_id."""
         res = services.preview_order(db, user)
+        cid = res.get("confirmation_id")
+        if cid:
+            created_in_turn.add(cid)
+            if not db.query(QuoteApproval).filter(QuoteApproval.confirmation_id == cid).first():
+                db.add(
+                    QuoteApproval(
+                        confirmation_id=cid,
+                        user_id=user.id,
+                        confirmations_count=0,
+                        last_turn_id=turn_id,
+                    )
+                )
+                db.commit()
         trace.append({"tool": "preview_order", "args": {}, "result": res, "blocked": bool(res.get("blocked"))})
         return res
 
     def place_order(confirmation_id: str, confirm_above_2000: bool = False) -> dict[str, Any]:
         """Place order using confirmation_id from preview_order. Requires confirm_above_2000=True if total > 2000."""
-        res = services.place_order(db, user, confirmation_id=confirmation_id, confirm_above_2000=confirm_above_2000)
-        trace.append({"tool": "place_order", "args": {"confirmation_id": confirmation_id, "confirm_above_2000": confirm_above_2000}, "result": res, "blocked": bool(res.get("blocked"))})
+        cid = (confirmation_id or "").strip()
+        if cid and cid in created_in_turn:
+            res = guardrail_error(
+                reason="CONFIRMATION_WAIT_REQUIRED",
+                details={"confirmation_id": cid},
+                suggestion="Show the order preview to the user and wait for their explicit confirmation reply before calling place_order.",
+            )
+            trace.append({"tool": "place_order", "args": {"confirmation_id": confirmation_id, "confirm_above_2000": confirm_above_2000}, "result": res, "blocked": True})
+            return res
+
+        # Compute confirmation status strictly from server-side DB state; ignore LLM confirm_above_2000
+        quote = db.query(OrderQuote).filter(OrderQuote.confirmation_id == cid, OrderQuote.user_id == user.id).first() if cid else None
+        approval = db.query(QuoteApproval).filter(QuoteApproval.confirmation_id == cid, QuoteApproval.user_id == user.id).first() if cid else None
+        count = approval.confirmations_count if approval else 0
+
+        if quote and quote.status == "ACTIVE":
+            if count < 1:
+                res = guardrail_error(
+                    reason="USER_CONFIRMATION_REQUIRED",
+                    details={"confirmation_id": cid, "confirmations_count": count},
+                    suggestion="Ask the user for explicit confirmation (e.g. 'yes' or 'confirm') before calling place_order.",
+                )
+                trace.append({"tool": "place_order", "args": {"confirmation_id": confirmation_id, "confirm_above_2000": confirm_above_2000}, "result": res, "blocked": True})
+                return res
+            server_confirm_above_2000 = bool(count >= 2) if quote.requires_reconfirm else False
+        else:
+            server_confirm_above_2000 = False
+
+        res = services.place_order(db, user, confirmation_id=confirmation_id, confirm_above_2000=server_confirm_above_2000)
+        trace.append({"tool": "place_order", "args": {"confirmation_id": confirmation_id, "confirm_above_2000": server_confirm_above_2000}, "result": res, "blocked": bool(res.get("blocked"))})
         return res
 
     def track_order(order_id: str) -> dict[str, Any]:
@@ -164,14 +249,54 @@ def _call_with_backoff(client: genai.Client, model: str, contents: list[Any], co
     raise RuntimeError("No Gemini model available")
 
 
+def _record_user_confirmation_for_active_quote(db: Session, user: User, message: str, turn_id: str) -> None:
+    if not _is_explicit_confirmation(message):
+        return
+    now = datetime.now(timezone.utc)
+    active_quote = (
+        db.query(OrderQuote)
+        .filter(OrderQuote.user_id == user.id, OrderQuote.status == "ACTIVE")
+        .order_by(OrderQuote.created_at.desc())
+        .first()
+    )
+    if not active_quote:
+        return
+    exp = active_quote.expires_at if active_quote.expires_at.tzinfo else active_quote.expires_at.replace(tzinfo=timezone.utc)
+    if exp < now:
+        return
+
+    approval = (
+        db.query(QuoteApproval)
+        .filter(QuoteApproval.confirmation_id == active_quote.confirmation_id)
+        .first()
+    )
+    if not approval:
+        approval = QuoteApproval(
+            confirmation_id=active_quote.confirmation_id,
+            user_id=user.id,
+            confirmations_count=0,
+            last_turn_id=None,
+        )
+        db.add(approval)
+    if approval.last_turn_id != turn_id:
+        approval.confirmations_count += 1
+        approval.last_turn_id = turn_id
+        db.commit()
+
+
 def run_agent_turn(
     db: Session,
     user: User,
     message: str,
     history: list[dict[str, Any]] | None = None,
+    model_caller: Callable[[Any, str, list[Any], types.GenerateContentConfig], Any] | None = None,
 ) -> dict[str, Any]:
+    turn_id = uuid.uuid4().hex
+    created_in_turn: set[str] = set()
+    _record_user_confirmation_for_active_quote(db, user, message, turn_id)
+
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key:
+    if not api_key and model_caller is None:
         return {
             "reply": "GEMINI_API_KEY is not configured on the server. Add it to .env to chat with Twiggy Genie.",
             "tool_trace": [],
@@ -180,10 +305,11 @@ def run_agent_turn(
         }
 
     model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
-    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20000))
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20000)) if model_caller is None else None
+    caller = model_caller or _call_with_backoff
 
     trace: list[dict[str, Any]] = []
-    tool_map = _make_tool_declarations(db, user, trace)
+    tool_map = _make_tool_declarations(db, user, trace, turn_id, created_in_turn)
     tool_funcs = list(tool_map.values())
 
     contents: list[types.Content] = []
@@ -204,9 +330,10 @@ def run_agent_turn(
     reply_text = ""
     # Explicit tool-calling loop so 429/503 retries only the failed step and never restarts prior tool calls
     for _ in range(10):
-        time.sleep(0.5)
+        if model_caller is None:
+            time.sleep(0.5)
         try:
-            resp = _call_with_backoff(client, model, contents, config)
+            resp = caller(client, model, contents, config)
         except APIError as exc:
             return {
                 "reply": f"Genie is temporarily unavailable due to model rate limits or service load ({exc}). Please retry shortly.",

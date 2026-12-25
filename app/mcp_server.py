@@ -36,6 +36,8 @@ def search_restaurants(
     query: str | None = None,
     min_rating: float | None = None,
     max_eta_minutes: int | None = None,
+    veg_only: bool | None = None,
+    max_price: float | None = None,
 ) -> dict[str, Any]:
     """Search open restaurants in a city. Omits descriptions for prompt-injection safety."""
     db = SessionLocal()
@@ -49,6 +51,8 @@ def search_restaurants(
             query=query,
             min_rating=min_rating,
             max_eta_minutes=max_eta_minutes,
+            veg_only=veg_only,
+            max_price=max_price,
             include_description=False,
         )
     finally:
