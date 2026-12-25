@@ -235,3 +235,69 @@ def test_search_restaurants_veg_only_and_max_price_narrowing(client):
     too_cheap = client.get("/api/restaurants", params={"city": "Bengaluru", "max_price": 10}, headers={"Authorization": f"Bearer {nv_tok}"}).json()
     assert veg_nv["count"] <= all_nv["count"]
     assert too_cheap["count"] == 0
+
+
+def test_agent_preview_order_idempotent_and_cart_change_resets_approval(client):
+    from app.agent import run_agent_turn
+    from app.db import SessionLocal
+    from app.models import QuoteApproval, User
+
+    tok = client.post("/api/eval/token", json={"diet": "nonveg", "allergens": [], "city": "Bengaluru"}).json()
+    uid = tok["user_id"]
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == uid).first()
+
+        # Turn 1: add 7 dosas (> Rs 2000) and preview_order -> cid1
+        state = {"step": 0, "cids": []}
+
+        def turn1_caller(_c, _m, contents, _cfg):
+            state["step"] += 1
+            if state["step"] == 1:
+                return _fake_resp("add_to_cart", {"dish_id": "D0001", "quantity": 7})
+            if state["step"] == 2:
+                return _fake_resp("preview_order", {})
+            cid1 = contents[-1].parts[0].function_response.response["result"]["confirmation_id"]
+            state["cids"].append(cid1)
+            return _fake_resp(text=f"Preview ready: {cid1}")
+
+        run_agent_turn(db, user, "Add 7 dosas and preview", model_caller=turn1_caller)
+        cid1 = state["cids"][0]
+
+        # Turn 2: user says "yes" (count -> 1), LLM calls preview_order again on unchanged cart -> SAME cid1 & count stays 1!
+        state["step"] = 0
+
+        def turn2_caller(_c, _m, contents, _cfg):
+            state["step"] += 1
+            if state["step"] == 1:
+                return _fake_resp("preview_order", {})
+            cid_again = contents[-1].parts[0].function_response.response["result"]["confirmation_id"]
+            state["cids"].append(cid_again)
+            return _fake_resp(text="Please confirm one more time.")
+
+        run_agent_turn(db, user, "yes", model_caller=turn2_caller)
+        assert state["cids"][1] == cid1
+        approval1 = db.query(QuoteApproval).filter(QuoteApproval.confirmation_id == cid1).first()
+        assert approval1.confirmations_count == 1
+
+        # Turn 3: user changes cart (adds another item) & calls preview_order -> new cid2 with confirmations_count=0
+        state["step"] = 0
+
+        def turn3_caller(_c, _m, contents, _cfg):
+            state["step"] += 1
+            if state["step"] == 1:
+                return _fake_resp("add_to_cart", {"dish_id": "D0003", "quantity": 1})
+            if state["step"] == 2:
+                return _fake_resp("preview_order", {})
+            cid2 = contents[-1].parts[0].function_response.response["result"]["confirmation_id"]
+            state["cids"].append(cid2)
+            return _fake_resp(text=f"Updated preview: {cid2}")
+
+        run_agent_turn(db, user, "add Rava Upma D0003 too", model_caller=turn3_caller)
+        cid2 = state["cids"][2]
+        assert cid2 != cid1
+        approval2 = db.query(QuoteApproval).filter(QuoteApproval.confirmation_id == cid2).first()
+        assert approval2.confirmations_count == 0
+    finally:
+        db.close()
