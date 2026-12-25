@@ -56,7 +56,7 @@ Pass `Authorization: Bearer <token>` on `/mcp/` (Streamable HTTP) and `/api/*`.
 - [x] Auth + `POST /api/eval/token` with allergen normalization & diet mapping
 - [x] 3-gate deterministic guardrails (`search/menu`, `cart`, `place_order`)
 - [x] `/mcp/` Streamable HTTP server (10 tools: 8 required + 2 cart helpers) with Bearer auth
-- [x] Gemini tool-calling agent (`google-genai`) with `429`/`503` exponential backoff
+- [x] Gemini tool-calling agent (`google-genai`: `gemini-3.5-flash-lite` primary, `gemini-3.6-flash` fallback, `20s` per-call timeout, `429`/`503`/`504` backoff)
 - [x] Split-screen vanilla HTML/CSS/JS UI with live cart & guardrail trace
 - [x] M6 evaluation & 6 stress-test suite (`python -m evals.run_evals --live-llm`)
 
@@ -80,7 +80,7 @@ Pass `Authorization: Bearer <token>` on `/mcp/` (Streamable HTTP) and `/api/*`.
   - **#20 (Mumbai) & #34 (Hyderabad):** Request a `tree_nut`-free dessert `<= Rs 150`, where `0` matching open `Desserts` dishes exist; the agent honestly refuses rather than hallucinating.
 
 ## Failures & Fixes Log
-1. **Gemini Model Deprecation & Free-Tier Quota (`404` / `429`):** `gemini-2.5-flash` returned `404 NOT_FOUND` on this key; switched to `gemini-4-hydrogen`, which hit `429 RESOURCE_EXHAUSTED` during the 40-intent sweep. Switched default to `gemini-3.5-flash-lite` (recommended in the API notice) and added `429`/`503` exponential backoff.
+1. **Gemini Model Deprecation, Quota & Multi-Turn Latency (`404` / `429` / `ReadTimeout`):** `gemini-2.5-flash` returned `404 NOT_FOUND` on this key; `gemini-4-hydrogen` hit `429 RESOURCE_EXHAUSTED` during the 40-intent sweep; and `gemini-3.6-flash` timed out (`>120s`) on multi-step Render tool loops. Set `gemini-3.5-flash-lite` as primary (`0.4s`/call, `40/40` evals passed) with a `20s` per-call HTTP timeout and automatic fallback to `gemini-3.6-flash` on `429`/`503`/`504`/`404`.
 2. **AFC Double-Retry & HTTP `500`s on Rate Limit:** `google-genai` had Automatic Function Calling (AFC) enabled inside our manual `for`-loop, causing mid-turn `429`s to restart entire tool chains and raise `500`s. Fixed in [app/agent.py](app/agent.py) by setting `AutomaticFunctionCallingConfig(disable=True)` and catching exhausted `APIError` to return structured JSON errors.
 3. **`mcp` 2.x API & Lifespan Reuse:** `mcp 2.4.1` renamed `FastMCP` to `MCPServer` and enforces single-use `StreamableHTTPSessionManager.run()`. Fixed by importing `MCPServer`, disabling DNS-rebinding host checks via `TransportSecuritySettings` for Render hostnames, and scoping `TestClient` at module level in `tests/test_mcp_and_api.py`.
 
