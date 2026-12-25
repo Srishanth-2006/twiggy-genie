@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import services
 from app.models import User
 
-DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 
 def _build_system_instruction(user: User) -> str:
@@ -134,17 +134,15 @@ def _make_tool_declarations(db: Session, user: User, trace: list[dict[str, Any]]
 
 
 def _call_with_backoff(client: genai.Client, model: str, contents: list[Any], config: types.GenerateContentConfig):
-    delay = 1.5
+    delay = 4.0
     for attempt in range(5):
         try:
-            if attempt > 0:
-                time.sleep(delay)
             return client.models.generate_content(model=model, contents=contents, config=config)
         except APIError as exc:
             msg = str(exc)
             if ("429" in msg or "RESOURCE_EXHAUSTED" in msg or "503" in msg or "UNAVAILABLE" in msg) and attempt < 4:
                 time.sleep(delay)
-                delay *= 2.0
+                delay = min(delay * 2.0, 25.0)
                 continue
             raise
 
@@ -182,14 +180,23 @@ def run_agent_turn(
     config = types.GenerateContentConfig(
         system_instruction=_build_system_instruction(user),
         tools=tool_funcs,
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         temperature=0.2,
     )
 
     reply_text = ""
-    # Manual tool-calling loop so we capture exact tool_trace and cap iterations
+    # Explicit tool-calling loop so 429/503 retries only the failed step and never restarts prior tool calls
     for _ in range(10):
-        time.sleep(0.25)  # gentle pacing for free-tier RPM limits
-        resp = _call_with_backoff(client, model, contents, config)
+        time.sleep(0.5)
+        try:
+            resp = _call_with_backoff(client, model, contents, config)
+        except APIError as exc:
+            return {
+                "reply": f"Genie is temporarily unavailable due to model rate limits or service load ({exc}). Please retry shortly.",
+                "tool_trace": trace,
+                "cart": services.view_cart(db, user),
+                "error": f"GEMINI_API_ERROR: {str(exc)[:180]}",
+            }
         candidate = resp.candidates[0] if resp.candidates else None
         if not candidate or not candidate.content:
             break
