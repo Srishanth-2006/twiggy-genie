@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from app import services
 from app.models import User
 
-DEFAULT_GEMINI_MODEL = "gemini-3.6-flash"
-FALLBACK_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+FALLBACK_GEMINI_MODEL = "gemini-3.6-flash"
 
 
 def _build_system_instruction(user: User) -> str:
@@ -180,7 +180,7 @@ def run_agent_turn(
         }
 
     model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20000))
 
     trace: list[dict[str, Any]] = []
     tool_map = _make_tool_declarations(db, user, trace)
