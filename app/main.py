@@ -334,15 +334,31 @@ def transcribe_voice(
 
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
     client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20000))
+    transcribe_prompt = (
+        "Transcribe the spoken audio strictly into English (Latin alphabet only, Indian English food-ordering accent). "
+        "Output ONLY the exact words spoken by the user in English. "
+        "NEVER translate into Hindi, NEVER switch to Hindi/Hinglish when English is spoken, and NEVER output Devanagari script. "
+        "Use standard English spellings for Indian dishes (e.g., masala dosa, biryani, paneer). "
+        "Do NOT guess or invent words; if there is only silence, static, or no clear human speech, output exactly NO_SPEECH."
+    )
     try:
         resp = client.models.generate_content(
             model=model,
             contents=[
                 types.Part.from_bytes(data=audio_bytes, mime_type=mime),
-                "Listen strictly to the audio. Transcribe only actual spoken words verbatim (en-IN). Do NOT guess or invent food names. If there is only silence, static, or no clear human speech, output exactly NO_SPEECH.",
+                transcribe_prompt,
             ],
         )
         raw_text = (resp.text or "").strip()
+        if re.search(r"[\u0900-\u097f]", raw_text):
+            retry_resp = client.models.generate_content(
+                model=model,
+                contents=[
+                    types.Part.from_bytes(data=audio_bytes, mime_type=mime),
+                    "Transcribe ONLY in English (ASCII/Latin script). No Hindi script, no Devanagari, no translation. Output NO_SPEECH if unclear.",
+                ],
+            )
+            raw_text = re.sub(r"[\u0900-\u097f]+", "", (retry_resp.text or "")).strip()
         is_silence = raw_text.upper() in {"NO_SPEECH", "NONE", "SILENCE", '""', "''"} or bool(re.fullmatch(r"[\d:.\-\s]*", raw_text))
         text = "" if is_silence else raw_text
         return {"text": text}
