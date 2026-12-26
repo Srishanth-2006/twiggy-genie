@@ -183,6 +183,27 @@ body {
   border-radius: 8px;
   font-size: 0.9rem;
 }
+.voice-status {
+  padding: 0.4rem 0.9rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--muted);
+  background: rgba(252, 128, 25, 0.06);
+}
+.voice-status.is-error {
+  color: #fecaca;
+  background: var(--danger-dim);
+}
+.btn-mic.is-listening {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.btn-voice-toggle.is-on {
+  background: var(--accent-dim);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
 
 .cart-body, .trace-list {
   padding: 0.8rem 0.9rem;

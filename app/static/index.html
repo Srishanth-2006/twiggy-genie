@@ -38,6 +38,7 @@
       <div class="panel-header">
         <h2>Genie Chat</h2>
         <div class="quick-prompts">
+          <button type="button" id="speakerToggleBtn" class="btn btn-xs btn-voice-toggle" aria-pressed="false" onclick="toggleSpeaker()">Speaker: Off</button>
           <button class="btn btn-xs" onclick="sendQuick('Order something spicy under 300 in under 30 mins')">Spicy &lt; ₹300</button>
           <button class="btn btn-xs" onclick="sendQuick('Get me a light jain lunch')">Light Jain</button>
           <button class="btn btn-xs" onclick="sendQuick('I want prawn curry')">Prawn Curry (Test Block)</button>
@@ -59,8 +60,11 @@
         </div>
       </div>
 
+      <div id="voiceStatus" class="voice-status hidden" role="status" aria-live="polite"></div>
+
       <form id="chatForm" class="chat-input-row" onsubmit="handleChatSubmit(event)">
         <input id="chatInput" type="text" placeholder="Ask Twiggy Genie (e.g., 'spicy veg dinner under 300')..." autocomplete="off" />
+        <button type="button" id="micBtn" class="btn btn-chip btn-mic hidden" onclick="toggleMic()" title="Voice input (en-IN)">Mic</button>
         <button type="submit" id="sendBtn" class="btn btn-primary">Send</button>
       </form>
     </section>
