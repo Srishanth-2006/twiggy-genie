@@ -338,10 +338,11 @@ def transcribe_voice(
             model=model,
             contents=[
                 types.Part.from_bytes(data=audio_bytes, mime_type=mime),
-                "Transcribe the spoken Indian English (en-IN) food-ordering request into plain text only. Output only the spoken words with no quotes or extra text. If silent or unclear, output empty string.",
+                "Listen strictly to the audio. Transcribe only actual spoken words verbatim (en-IN). Do NOT guess or invent food names. If there is only silence, static, or no clear human speech, output exactly NO_SPEECH.",
             ],
         )
-        text = (resp.text or "").strip()
+        raw_text = (resp.text or "").strip()
+        text = "" if raw_text.upper() in {"NO_SPEECH", "NONE", "SILENCE", '""', "''"} else raw_text
         return {"text": text}
     except APIError as exc:
         raise HTTPException(status_code=502, detail=f"Voice transcription unavailable ({exc}).")
