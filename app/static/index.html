@@ -256,7 +256,18 @@
             <h2>Genie Chat</h2>
             <span class="panel-sub-badge">MCP Tools Live</span>
           </div>
-          <span id="chatStateHint" class="panel-hint muted">Ready for your order</span>
+          <div class="panel-header-actions">
+            <button type="button" id="speakerToggleBtn" class="btn btn-xs btn-voice-toggle" aria-pressed="false" onclick="toggleSpeaker()">Speaker: Off</button>
+            <span id="chatStateHint" class="panel-hint muted">Ready for your order</span>
+          </div>
+        </div>
+
+        <div id="suggestionsStrip" class="suggestions-strip hidden">
+          <div class="suggestions-head">
+            <span id="suggestionsTitle" class="suggestions-title">Suggested for you</span>
+            <span id="suggestionsError" class="suggestions-error hidden"></span>
+          </div>
+          <div id="suggestionsList" class="suggestions-list"></div>
         </div>
 
         <div id="chatMessages" class="chat-messages">
@@ -294,8 +305,11 @@
           <button type="button" class="btn btn-xs btn-prompt" onclick="sendQuick('Preview my order')">Preview Order</button>
         </div>
 
+        <div id="voiceStatus" class="voice-status hidden" role="status" aria-live="polite"></div>
+
         <form id="chatForm" class="chat-input-row" onsubmit="handleChatSubmit(event)">
           <input id="chatInput" type="text" placeholder="Ask Twiggy Genie (e.g., 'spicy veg dinner under 300')..." autocomplete="off" />
+          <button type="button" id="micBtn" class="btn btn-xs btn-mic hidden" onclick="toggleMic()" title="Voice input (en-IN)">Mic</button>
           <button type="submit" id="sendBtn" class="btn btn-primary btn-leaf">Send</button>
         </form>
       </section>

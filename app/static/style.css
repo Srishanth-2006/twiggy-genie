@@ -957,6 +957,98 @@ html, body {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(252, 128, 25, 0.14);
 }
+.voice-status {
+  padding: 0.42rem 0.95rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: var(--muted);
+  background: rgba(252, 128, 25, 0.06);
+}
+.voice-status.is-error {
+  color: #fecaca;
+  background: var(--danger-dim);
+}
+.btn-mic.is-listening {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.btn-voice-toggle.is-on {
+  background: var(--accent-dim);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.panel-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+/* Time-of-Day Suggestions Strip */
+.suggestions-strip {
+  padding: 0.58rem 0.95rem;
+  border-bottom: 1px solid var(--border);
+  background: rgba(252, 128, 25, 0.05);
+}
+.suggestions-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.42rem;
+}
+.suggestions-title {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.suggestions-error {
+  font-size: 0.75rem;
+  color: #fecaca;
+  background: var(--danger-dim);
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  padding: 0.14rem 0.48rem;
+}
+.suggestions-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.48rem;
+}
+.suggestion-chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--card-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px 4px 10px 10px;
+  padding: 0.4rem 0.55rem;
+  font-size: 0.76rem;
+  min-width: 0;
+}
+.suggestion-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.06rem;
+  min-width: 0;
+}
+.suggestion-meta strong,
+.suggestion-meta .muted {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 900px) {
+  .suggestions-list {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* 4-step Checkout Journey Bar */
 .journey-bar {

@@ -7,6 +7,183 @@ let lastTrace = [];
 let sessionTotalCalls = 0;
 let sessionBlockedCalls = 0;
 let traceFilter = "all";
+let speakerEnabled = false;
+let recognition = null;
+let isListening = false;
+
+function getSpeechRecognitionCtor() {
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+function stripMarkdownForSpeech(text) {
+  return String(text ?? "")
+    .replace(/```[\s\S]*?```/g, (block) => block.replace(/```[a-zA-Z0-9_-]*\n?/g, "").replace(/```/g, ""))
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^[\t >]*#{1,6}\s+/gm, "")
+    .replace(/^[\t ]*>\s?/gm, "")
+    .replace(/^[\t ]*(?:[-*•]|\d+[.)])\s+/gm, "")
+    .replace(/(\*\*|__|\*|_|~~)/g, "")
+    .replace(/\s*\n+\s*/g, ". ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function setVoiceStatus(message, isError = false) {
+  const el = document.getElementById("voiceStatus");
+  if (!el) return;
+  if (!message) {
+    el.textContent = "";
+    el.classList.add("hidden");
+    el.classList.remove("is-error");
+    return;
+  }
+  el.textContent = message;
+  el.classList.remove("hidden");
+  el.classList.toggle("is-error", Boolean(isError));
+}
+
+function stopSpeaking() {
+  if ("speechSynthesis" in window && typeof window.speechSynthesis.cancel === "function") {
+    window.speechSynthesis.cancel();
+  }
+}
+
+function speakReply(text) {
+  if (!speakerEnabled || !("speechSynthesis" in window)) return;
+  const clean = stripMarkdownForSpeech(text);
+  if (!clean) return;
+  stopSpeaking();
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = "en-IN";
+  window.speechSynthesis.speak(utter);
+}
+
+function updateSpeakerButtonUI() {
+  const btn = document.getElementById("speakerToggleBtn");
+  if (!btn) return;
+  btn.textContent = speakerEnabled ? "Speaker: On" : "Speaker: Off";
+  btn.setAttribute("aria-pressed", speakerEnabled ? "true" : "false");
+  btn.classList.toggle("is-on", speakerEnabled);
+}
+
+function toggleSpeaker() {
+  speakerEnabled = !speakerEnabled;
+  updateSpeakerButtonUI();
+  if (!speakerEnabled) {
+    stopSpeaking();
+  }
+}
+
+function stopListening() {
+  if (recognition && isListening) {
+    try {
+      recognition.abort();
+    } catch (_) {}
+  }
+  isListening = false;
+  const micBtn = document.getElementById("micBtn");
+  if (micBtn) {
+    micBtn.textContent = "Mic";
+    micBtn.classList.remove("is-listening");
+  }
+}
+
+function toggleMic() {
+  const Ctor = getSpeechRecognitionCtor();
+  if (!Ctor) return;
+
+  if (isListening && recognition) {
+    try {
+      recognition.stop();
+    } catch (_) {}
+    return;
+  }
+
+  let hadError = false;
+  recognition = new Ctor();
+  recognition.lang = "en-IN";
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+
+  recognition.onstart = () => {
+    isListening = true;
+    const micBtn = document.getElementById("micBtn");
+    if (micBtn) {
+      micBtn.textContent = "Stop";
+      micBtn.classList.add("is-listening");
+    }
+    setVoiceStatus("Listening (en-IN)...", false);
+  };
+
+  recognition.onresult = (event) => {
+    const transcript = event?.results?.[0]?.[0]?.transcript?.trim() || "";
+    if (transcript) {
+      const input = document.getElementById("chatInput");
+      if (input) {
+        const existing = input.value.trim();
+        input.value = existing ? `${existing} ${transcript}` : transcript;
+        input.focus();
+      }
+      setVoiceStatus("Voice captured in chat input. Press Send when ready.", false);
+    }
+  };
+
+  recognition.onerror = (event) => {
+    hadError = true;
+    const code = event?.error || "unknown";
+    if (code === "not-allowed" || code === "service-not-allowed") {
+      setVoiceStatus("Microphone permission denied. Please allow mic access in your browser settings.", true);
+    } else if (code === "no-speech") {
+      setVoiceStatus("No speech detected. Please try speaking again.", true);
+    } else if (code === "audio-capture") {
+      setVoiceStatus("No microphone found. Connect a microphone and try again.", true);
+    } else if (code === "aborted") {
+      hadError = false;
+      setVoiceStatus("", false);
+    } else {
+      setVoiceStatus(`Voice input failed: ${code}.`, true);
+    }
+  };
+
+  recognition.onend = () => {
+    isListening = false;
+    const micBtn = document.getElementById("micBtn");
+    if (micBtn) {
+      micBtn.textContent = "Mic";
+      micBtn.classList.remove("is-listening");
+    }
+    if (!hadError) {
+      const statusEl = document.getElementById("voiceStatus");
+      if (statusEl && statusEl.textContent === "Listening (en-IN)...") {
+        setVoiceStatus("", false);
+      }
+    }
+  };
+
+  try {
+    recognition.start();
+  } catch (err) {
+    setVoiceStatus(`Could not start voice input: ${err.message}`, true);
+  }
+}
+
+function initVoiceControls() {
+  const micBtn = document.getElementById("micBtn");
+  if (micBtn) {
+    if (getSpeechRecognitionCtor()) {
+      micBtn.classList.remove("hidden");
+    } else {
+      micBtn.classList.add("hidden");
+    }
+  }
+  const speakerBtn = document.getElementById("speakerToggleBtn");
+  if (speakerBtn && !("speechSynthesis" in window)) {
+    speakerBtn.classList.add("hidden");
+  }
+  updateSpeakerButtonUI();
+}
 
 const ORDER_STEPS = [
   { key: "PLACED", label: "Placed" },
@@ -325,13 +502,19 @@ async function loginWithCreds(email, password) {
     resetDashboardPanels();
     setAuthUI(data.user);
     appendMsg("system", `Logged in as ${data.user.name} (${data.user.city}, diet: ${data.user.diet}).`);
-    await refreshCart();
+    await Promise.all([refreshCart(), loadSuggestions()]);
   } catch (err) {
     setLoginError(`Login failed: ${err.message}`);
   }
 }
 
 function logout() {
+  stopSpeaking();
+  stopListening();
+  speakerEnabled = false;
+  updateSpeakerButtonUI();
+  setVoiceStatus("", false);
+  clearSuggestions();
   authToken = "";
   localStorage.removeItem("tg_token");
   chatHistory = [];
@@ -341,6 +524,92 @@ function logout() {
   setAuthUI(null);
   clearLoginError();
   showScreen("login");
+}
+
+function clearSuggestions() {
+  const strip = document.getElementById("suggestionsStrip");
+  const title = document.getElementById("suggestionsTitle");
+  const list = document.getElementById("suggestionsList");
+  const err = document.getElementById("suggestionsError");
+  if (strip) strip.classList.add("hidden");
+  if (title) title.textContent = "Suggested for you";
+  if (list) list.innerHTML = "";
+  if (err) {
+    err.textContent = "";
+    err.classList.add("hidden");
+  }
+}
+
+async function loadSuggestions() {
+  if (!authToken) {
+    clearSuggestions();
+    return;
+  }
+  const strip = document.getElementById("suggestionsStrip");
+  const title = document.getElementById("suggestionsTitle");
+  const list = document.getElementById("suggestionsList");
+  const err = document.getElementById("suggestionsError");
+  if (!strip || !title || !list) return;
+
+  try {
+    const data = await apiFetch("/api/suggestions");
+    strip.classList.remove("hidden");
+    title.textContent = `Suggested for ${data.meal || "you"}`;
+    if (err) {
+      err.textContent = "";
+      err.classList.add("hidden");
+    }
+    const items = Array.isArray(data.suggestions) ? data.suggestions : [];
+    if (!items.length) {
+      list.innerHTML = `<span class="muted">No matching dishes right now for your profile and budget.</span>`;
+      return;
+    }
+    list.innerHTML = items
+      .map(
+        (s) => `<div class="suggestion-chip">
+          <div class="suggestion-meta">
+            <strong>${escapeHtml(s.dish)}</strong>
+            <span class="muted">${escapeHtml(s.restaurant)} · ₹${escapeHtml(s.price)} · ~${escapeHtml(s.eta_minutes)} min</span>
+          </div>
+          <button type="button" class="btn btn-xs btn-primary" onclick="addSuggestedDish('${escapeHtml(s.dish_id)}')">Add</button>
+        </div>`
+      )
+      .join("");
+  } catch (e) {
+    strip.classList.remove("hidden");
+    if (err) {
+      err.textContent = `Could not load suggestions: ${e.message}`;
+      err.classList.remove("hidden");
+    }
+  }
+}
+
+async function addSuggestedDish(dishId) {
+  if (!authToken) return;
+  const err = document.getElementById("suggestionsError");
+  if (err) {
+    err.textContent = "";
+    err.classList.add("hidden");
+  }
+  try {
+    const res = await apiFetch("/api/cart/items", {
+      method: "POST",
+      body: JSON.stringify({ dish_id: dishId, quantity: 1 }),
+    });
+    if (res && res.blocked) {
+      if (err) {
+        err.textContent = res.suggestion || res.reason || "Blocked by guardrail.";
+        err.classList.remove("hidden");
+      }
+      return;
+    }
+    await refreshCart();
+  } catch (e) {
+    if (err) {
+      err.textContent = e.message || "Failed to add suggested dish.";
+      err.classList.remove("hidden");
+    }
+  }
 }
 
 function removeStarterDeck() {
@@ -397,6 +666,7 @@ async function handleChatSubmit(e) {
 
   removeStarterDeck();
   input.value = "";
+  setVoiceStatus("", false);
   appendMsg("user", message);
   const thinkingEl = appendTypingIndicator();
   const chatBox = document.getElementById("chatMessages");
@@ -410,6 +680,7 @@ async function handleChatSubmit(e) {
     });
     thinkingEl.className = "msg msg-model";
     thinkingEl.innerHTML = formatChatMarkdown(data.reply || "");
+    speakReply(data.reply);
     chatBox.scrollTop = chatBox.scrollHeight;
 
     chatHistory.push({ role: "user", text: message });
@@ -743,6 +1014,7 @@ function renderTrace(trace) {
 }
 
 (async function init() {
+  initVoiceControls();
   if (!authToken) {
     showScreen("welcome");
     return;
@@ -750,7 +1022,7 @@ function renderTrace(trace) {
   try {
     const me = await apiFetch("/api/auth/me");
     setAuthUI(me);
-    await refreshCart();
+    await Promise.all([refreshCart(), loadSuggestions()]);
   } catch (_) {
     logout();
   }
