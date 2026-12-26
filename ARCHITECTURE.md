@@ -4,14 +4,17 @@
 
 ```mermaid
 flowchart LR
-    UI["Vanilla HTML/CSS/JS UI (app/static/)"] -->|REST + Bearer JWT| API["FastAPI (app/main.py)"]
+    UI["3-Screen UI: Welcome -> Login -> Dashboard (app/static/)"] -->|REST + Bearer JWT| API["FastAPI (app/main.py)"]
     Eval["Grader / MCP Client"] -->|POST /api/eval/token| API
     Eval -->|Streamable HTTP + Bearer JWT| MCP["/mcp ASGI Middleware + MCPServer (app/mcp_server.py)"]
     API -->|/api/chat| Agent["Gemini Agent (app/agent.py)"]
+    API -->|GET /api/suggestions| Suggestions["Time-of-Day Suggestions (app/suggestions.py)"]
+    API -->|POST /api/voice/transcribe| Voice["Gemini Audio Transcription (google-genai)"]
     Agent -->|Same tool logic| Services["Commerce Services (app/services.py)"]
     MCP --> Services
     API --> Services
-    Services --> Guardrails["3-Gate Deterministic Guardrails (app/guardrails.py)"]
+    Suggestions --> Guardrails["3-Gate Deterministic Guardrails (app/guardrails.py)"]
+    Services --> Guardrails
     Guardrails --> DB[("Neon Postgres / SQLite (app/models.py)")]
 ```
 
@@ -40,7 +43,12 @@ flowchart LR
    - Because `dishes.json` has `739` duplicate dish-name collisions within the same restaurant, all cart, quote, and order operations key strictly on `dish_id`, never `name`.
 7. **Render Free Host Header & Lifespan:**
    - `MCPServer.streamable_http_app` is configured with `stateless_http=True` and `TransportSecuritySettings(enable_dns_rebinding_protection=False, validate_host=False, validate_origin=False)` so Render's proxy hostname does not trigger `421 Invalid Host header`, and `mcp.session_manager.run()` is entered inside FastAPI's `lifespan`.
+8. **3-Screen UI Flow, Time-of-Day Suggestions & Voice Fallback:**
+   - `app/static/` renders a single-page **Welcome → Login → Dynamic Dashboard** flow with HTML-escaped Markdown chat rendering (`formatChatMarkdown`), a `"Suggested for <meal>"` bar, live cart/order controls, and filterable trace accordions.
+   - `GET /api/suggestions` (`app/suggestions.py`) is read-only and deterministic: maps fixed `IST (UTC+05:30)` time windows (`Breakfast`, `Lunch`, `Snacks`, `Dinner`, `Late night`) to cuisines/Breakfast keywords, reuses `is_dish_diet_ok`, `get_conflicting_allergens`, and `estimate_eta_minutes`, filters by `user.city`, `Restaurant.is_open`, and `user.budget`, and returns up to 3 distinct-restaurant, distinct-dish suggestions with zero LLM calls.
+   - `POST /api/voice/transcribe` (`app/main.py`) requires Bearer auth (`get_current_user`), validates a base64 `audio/*` payload (`<= 2 MB`), and calls `google-genai` (`GEMINI_MODEL`, `20s` timeout) to transcribe `en-IN` audio (returning `""` on silence tokens or bare timestamps). It backs up browser `SpeechRecognition` via `MediaRecorder` when embedded webviews reject Google's cloud speech service with `network`.
 
 ## Known Limitations
 - **Bare `"yes"` During an Active Quote:** `_is_explicit_confirmation` matches standalone `"yes"` / `"sure"` when an active unexpired `OrderQuote` exists—so a bare `"yes"` answering an unrelated assistant question while a quote is open still increments `QuoteApproval.confirmations_count`.
-- **Non-Atomic Quote Consumption Under Concurrency:** Concurrent simultaneous `place_order` calls for the same `confirmation_id` lack an atomic conditional `UPDATE ... WHERE status = 'ACTIVE'` guard, and `Order.confirmation_id` is not declared `unique=True` in the schema.
+- **Non-Atomic Quote Consumption Under Concurrency:** Concurrent simultaneous `place_order` requests for the same `confirmation_id` lack an atomic conditional `UPDATE ... WHERE status = 'ACTIVE'` guard, and `Order.confirmation_id` is not declared `unique=True` in the schema.
+- **No Default Budget on Seeded Demo Accounts (`user.budget = None`):** Seeded demo logins (`veg@twiggy.local`, `jain@twiggy.local`, `nonveg@twiggy.local`) have `budget = None` in `app/seed.py`, so `GET /api/suggestions` applies no price ceiling for demo users unless an explicit `budget` is set (such as on eval tokens).
