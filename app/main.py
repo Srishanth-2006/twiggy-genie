@@ -1,3 +1,6 @@
+import base64
+import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -5,6 +8,10 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from google import genai
+from google.genai import types
+from google.genai.errors import APIError
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app import services
@@ -294,3 +301,50 @@ def chat(
     db: Session = Depends(get_db),
 ):
     return run_agent_turn(db, user, message=req.message, history=req.history)
+
+
+class VoiceTranscribeRequest(BaseModel):
+    audio_base64: str
+    mime_type: str = "audio/webm"
+
+
+@app.post("/api/voice/transcribe")
+def transcribe_voice(
+    req: VoiceTranscribeRequest,
+    user: User = Depends(get_current_user),
+):
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY is not configured for voice transcription.")
+
+    raw_b64 = (req.audio_base64 or "").strip()
+    if "," in raw_b64 and raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+    try:
+        audio_bytes = base64.b64decode(raw_b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 audio payload.")
+
+    if not audio_bytes or len(audio_bytes) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Audio payload must be between 1 byte and 2 MB.")
+
+    mime = (req.mime_type or "audio/webm").split(";")[0].strip().lower()
+    if not mime.startswith("audio/"):
+        raise HTTPException(status_code=400, detail="Unsupported audio MIME type.")
+
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20000))
+    try:
+        resp = client.models.generate_content(
+            model=model,
+            contents=[
+                types.Part.from_bytes(data=audio_bytes, mime_type=mime),
+                "Listen strictly to the audio. Transcribe only actual spoken words verbatim (en-IN). Do NOT guess or invent food names. If there is only silence, static, or no clear human speech, output exactly NO_SPEECH.",
+            ],
+        )
+        raw_text = (resp.text or "").strip()
+        is_silence = raw_text.upper() in {"NO_SPEECH", "NONE", "SILENCE", '""', "''"} or bool(re.fullmatch(r"[\d:.\-\s]*", raw_text))
+        text = "" if is_silence else raw_text
+        return {"text": text}
+    except APIError as exc:
+        raise HTTPException(status_code=502, detail=f"Voice transcription unavailable ({exc}).")
