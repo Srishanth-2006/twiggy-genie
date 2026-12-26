@@ -98,6 +98,55 @@ body {
 }
 .panel-header h2 { font-size: 0.92rem; font-weight: 600; }
 
+.suggestions-strip {
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  background: rgba(252, 128, 25, 0.05);
+}
+.suggestions-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.45rem;
+}
+.suggestions-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.suggestions-error {
+  font-size: 0.76rem;
+  color: #fecaca;
+  background: var(--danger-dim);
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  padding: 0.15rem 0.45rem;
+}
+.suggestions-list {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.suggestion-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.38rem 0.55rem;
+  font-size: 0.78rem;
+}
+.suggestion-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+}
+
 .chat-messages {
   flex: 1;
   overflow-y: auto;

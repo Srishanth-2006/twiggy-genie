@@ -2,6 +2,15 @@ let authToken = localStorage.getItem("tg_token") || "";
 let chatHistory = [];
 let lastOrderId = null;
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 async function apiFetch(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
@@ -48,7 +57,7 @@ async function loginWithCreds(email, password) {
     chatHistory = [];
     setAuthUI(data.user);
     appendMsg("system", `Logged in as ${data.user.name} (${data.user.city}, diet: ${data.user.diet}).`);
-    await refreshCart();
+    await Promise.all([refreshCart(), loadSuggestions()]);
   } catch (err) {
     appendMsg("system", `Login failed: ${err.message}`);
   }
@@ -59,7 +68,94 @@ function logout() {
   localStorage.removeItem("tg_token");
   chatHistory = [];
   setAuthUI(null);
+  clearSuggestions();
   renderCart({ items: [], subtotal: 0 });
+}
+
+function clearSuggestions() {
+  const strip = document.getElementById("suggestionsStrip");
+  const title = document.getElementById("suggestionsTitle");
+  const list = document.getElementById("suggestionsList");
+  const err = document.getElementById("suggestionsError");
+  if (strip) strip.classList.add("hidden");
+  if (title) title.textContent = "Suggested for you";
+  if (list) list.innerHTML = "";
+  if (err) {
+    err.textContent = "";
+    err.classList.add("hidden");
+  }
+}
+
+async function loadSuggestions() {
+  if (!authToken) {
+    clearSuggestions();
+    return;
+  }
+  const strip = document.getElementById("suggestionsStrip");
+  const title = document.getElementById("suggestionsTitle");
+  const list = document.getElementById("suggestionsList");
+  const err = document.getElementById("suggestionsError");
+  if (!strip || !title || !list) return;
+
+  try {
+    const data = await apiFetch("/api/suggestions");
+    strip.classList.remove("hidden");
+    title.textContent = `Suggested for ${data.meal || "you"}`;
+    if (err) {
+      err.textContent = "";
+      err.classList.add("hidden");
+    }
+    const items = Array.isArray(data.suggestions) ? data.suggestions : [];
+    if (!items.length) {
+      list.innerHTML = `<span class="muted">No matching dishes right now for your profile and budget.</span>`;
+      return;
+    }
+    list.innerHTML = items
+      .map(
+        (s) => `<div class="suggestion-chip">
+          <div class="suggestion-meta">
+            <strong>${escapeHtml(s.dish)}</strong>
+            <span class="muted">${escapeHtml(s.restaurant)} · ₹${escapeHtml(s.price)} · ~${escapeHtml(s.eta_minutes)} min</span>
+          </div>
+          <button type="button" class="btn btn-xs btn-primary" onclick="addSuggestedDish('${escapeHtml(s.dish_id)}')">Add</button>
+        </div>`
+      )
+      .join("");
+  } catch (e) {
+    strip.classList.remove("hidden");
+    if (err) {
+      err.textContent = `Could not load suggestions: ${e.message}`;
+      err.classList.remove("hidden");
+    }
+  }
+}
+
+async function addSuggestedDish(dishId) {
+  if (!authToken) return;
+  const err = document.getElementById("suggestionsError");
+  if (err) {
+    err.textContent = "";
+    err.classList.add("hidden");
+  }
+  try {
+    const res = await apiFetch("/api/cart/items", {
+      method: "POST",
+      body: JSON.stringify({ dish_id: dishId, quantity: 1 }),
+    });
+    if (res && res.blocked) {
+      if (err) {
+        err.textContent = res.suggestion || res.reason || "Blocked by guardrail.";
+        err.classList.remove("hidden");
+      }
+      return;
+    }
+    await refreshCart();
+  } catch (e) {
+    if (err) {
+      err.textContent = e.message || "Failed to add suggested dish.";
+      err.classList.remove("hidden");
+    }
+  }
 }
 
 function appendMsg(role, text) {
@@ -219,7 +315,7 @@ function renderTrace(trace) {
     try {
       const me = await apiFetch("/api/auth/me");
       setAuthUI(me);
-      await refreshCart();
+      await Promise.all([refreshCart(), loadSuggestions()]);
     } catch (_) {
       logout();
     }

@@ -30,6 +30,7 @@ from app.schemas import (
     SignupRequest,
 )
 from app.seed import seed_database
+from app.suggestions import get_suggestions
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -154,6 +155,14 @@ def create_eval_token(req: EvalTokenRequest, db: Session = Depends(get_db)):
 
 
 # --- Commerce REST API ---
+
+@app.get("/api/suggestions")
+def rest_suggestions(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return get_suggestions(db, user)
+
 
 @app.get("/api/restaurants")
 def rest_search_restaurants(
