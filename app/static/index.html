@@ -6,70 +6,120 @@
   <title>Twiggy Genie — Safe AI Food Ordering</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
   <!-- Screen 1: Welcome -->
-  <section id="welcomeScreen" class="screen screen-stage is-active" aria-label="Welcome">
+  <section id="welcomeScreen" class="screen screen-stage hidden" aria-label="Welcome">
     <div class="ambient-grid" aria-hidden="true"></div>
-    <div class="stage-inner welcome-wrap">
-      <div class="welcome-brand-row">
-        <span class="brand-mark" aria-hidden="true">🧞</span>
-        <span class="kicker">Model Context Protocol · Guardrailed Ordering</span>
+    <div class="stage-inner welcome-shell">
+      <div class="welcome-main">
+        <div class="welcome-brand-row">
+          <span class="brand-mark" aria-hidden="true">🧞</span>
+          <span class="kicker">Guardrailed AI Food Ordering</span>
+        </div>
+
+        <h1 class="welcome-title">Twiggy <span>Genie</span></h1>
+        <p class="welcome-tagline">
+          Conversational meal ordering backed by hard-coded dietary guardrails, explicit checkout confirmation, and MCP tools.
+        </p>
+
+        <div class="welcome-cta-row">
+          <button id="getStartedBtn" type="button" class="btn-pill-cta" onclick="goToLogin()">
+            <span>Get started</span>
+            <span class="cta-arr" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12h14"></path>
+                <path d="m13 6 6 6-6 6"></path>
+              </svg>
+            </span>
+          </button>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-head">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+                  <path d="m9 12 2 2 4-4"></path>
+                </svg>
+              </span>
+              <span class="feature-num">01</span>
+            </div>
+            <h2>Diet and allergy safety</h2>
+            <p>Deterministic server filters enforce Veg, Jain, Eggetarian, Non-Veg, and allergens across every search, menu, cart, and order check.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-head">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                  <path d="m9 12 2 2 4-4"></path>
+                </svg>
+              </span>
+              <span class="feature-num">02</span>
+            </div>
+            <h2>Confirm before ordering</h2>
+            <p>Orders freeze in an expiring quote preview first and require your explicit reply—plus a second confirmation above ₹2,000.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-head">
+              <span class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 17l6-6-6-6"></path>
+                  <path d="M12 19h8"></path>
+                </svg>
+              </span>
+              <span class="feature-num">03</span>
+            </div>
+            <h2>Works over MCP</h2>
+            <p>Exposes Bearer-authenticated Model Context Protocol tools with server-bound delivery addresses and untrusted-text isolation.</p>
+          </article>
+        </div>
       </div>
 
-      <h1 class="welcome-title">Twiggy <span>Genie</span></h1>
-      <p class="welcome-tagline">
-        Order food through conversational AI with server-enforced dietary safety, explicit confirmation, and live tool visibility.
-      </p>
+      <!-- Subject-specific safety ticket preview (zero fake stats) -->
+      <aside class="specimen-card" aria-label="Ordering guardrail contract overview">
+        <div class="specimen-head">
+          <span class="specimen-tag">ORDER GUARDRAIL TICKET</span>
+          <span class="specimen-badge">SERVER-ENFORCED</span>
+        </div>
 
-      <div class="welcome-cta-row">
-        <button id="getStartedBtn" type="button" class="btn-pill-cta" onclick="goToLogin()">
-          <span>Get started</span>
-          <span class="cta-arr" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5 12h14"></path>
-              <path d="m13 6 6 6-6 6"></path>
-            </svg>
-          </span>
-        </button>
-      </div>
-
-      <div class="feature-grid">
-        <article class="feature-card">
-          <div class="feature-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
-              <path d="m9 12 2 2 4-4"></path>
-            </svg>
+        <div class="specimen-body">
+          <div class="specimen-row">
+            <div class="specimen-step">GATE 01</div>
+            <div>
+              <div class="specimen-title">Token-Bound Diet &amp; Allergens</div>
+              <div class="specimen-meta"><code>veg · jain · egg · nonveg</code></div>
+            </div>
           </div>
-          <h2>Diet &amp; allergy safety</h2>
-          <p>Hard-coded backend gates filter Veg, Jain, Eggetarian, Non-Veg, and allergens across search, menu, cart, and checkout.</p>
-        </article>
 
-        <article class="feature-card">
-          <div class="feature-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="5" width="18" height="14" rx="2"></rect>
-              <path d="m9 12 2 2 4-4"></path>
-            </svg>
+          <div class="specimen-row">
+            <div class="specimen-step">GATE 02</div>
+            <div>
+              <div class="specimen-title">Quote Preview &amp; Re-confirm</div>
+              <div class="specimen-meta"><code>preview_order → confirmation_id</code></div>
+            </div>
           </div>
-          <h2>Confirm before ordering</h2>
-          <p>Every order requires an active quote preview and explicit user confirmation, with two-step approval above ₹2,000.</p>
-        </article>
 
-        <article class="feature-card">
-          <div class="feature-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 17l6-6-6-6"></path>
-              <path d="M12 19h8"></path>
-            </svg>
+          <div class="specimen-row">
+            <div class="specimen-step">GATE 03</div>
+            <div>
+              <div class="specimen-title">MCP Tool &amp; Prompt Isolation</div>
+              <div class="specimen-meta"><code>no user_id / address args</code></div>
+            </div>
           </div>
-          <h2>Works over MCP</h2>
-          <p>Runs over Bearer-authenticated Model Context Protocol tools with delivery addresses bound strictly on the server.</p>
-        </article>
-      </div>
+        </div>
+
+        <div class="specimen-foot">
+          <span>Checkout state</span>
+          <span class="specimen-state">Explicit confirmation required</span>
+        </div>
+      </aside>
     </div>
   </section>
 
@@ -80,14 +130,14 @@
       <div class="login-card">
         <div class="login-card-head">
           <button id="backToWelcomeBtn" type="button" class="btn btn-ghost btn-xs" onclick="goToWelcome()">← Back</button>
-          <span class="kicker">Account Access</span>
+          <span class="kicker">Step 2 · Sign In</span>
         </div>
 
         <div class="login-title-row">
           <span class="brand-mark brand-mark-sm" aria-hidden="true">🧞</span>
           <div>
             <h2>Sign in to Twiggy Genie</h2>
-            <p class="muted">Pick a demo dietary profile or enter your account credentials.</p>
+            <p class="muted">Select a demo dietary profile or log in with your email and password.</p>
           </div>
         </div>
 
@@ -95,16 +145,25 @@
           <div class="login-section-label">Demo Profiles</div>
           <div class="demo-grid">
             <button type="button" class="demo-card-btn" onclick="demoLogin('veg@twiggy.local')">
-              <span class="demo-name">Veg (BLR · Peanut)</span>
-              <span class="demo-sub">Bengaluru · Avoids peanut</span>
+              <div>
+                <span class="demo-name">Veg (BLR · Peanut)</span>
+                <span class="demo-sub">Bengaluru · Vegetarian diet</span>
+              </div>
+              <span class="demo-tag">Avoid: peanut</span>
             </button>
             <button type="button" class="demo-card-btn" onclick="demoLogin('jain@twiggy.local')">
-              <span class="demo-name">Jain (BOM)</span>
-              <span class="demo-sub">Mumbai · Strict Jain-friendly</span>
+              <div>
+                <span class="demo-name">Jain (BOM)</span>
+                <span class="demo-sub">Mumbai · Strict Jain-friendly</span>
+              </div>
+              <span class="demo-tag">Jain only</span>
             </button>
             <button type="button" class="demo-card-btn" onclick="demoLogin('nonveg@twiggy.local')">
-              <span class="demo-name">Non-Veg (CHN · Shellfish)</span>
-              <span class="demo-sub">Chennai · Avoids shellfish</span>
+              <div>
+                <span class="demo-name">Non-Veg (CHN · Shellfish)</span>
+                <span class="demo-sub">Chennai · Non-vegetarian diet</span>
+              </div>
+              <span class="demo-tag">Avoid: shellfish</span>
             </button>
           </div>
 
@@ -133,7 +192,7 @@
       <div class="brand">
         <span class="brand-mark brand-mark-sm" aria-hidden="true">🧞</span>
         <div>
-          <div class="brand-name">Twiggy Genie</div>
+          <div class="brand-name">Twiggy <span>Genie</span></div>
           <p class="subtitle">Diet &amp; Allergen-Safe AI Food Ordering · MCP + Guardrails</p>
         </div>
       </div>
@@ -151,12 +210,15 @@
       <!-- Left: Main Chat Panel -->
       <section class="panel chat-panel">
         <div class="panel-header">
-          <h2>Genie Chat</h2>
+          <div class="panel-title-group">
+            <h2>Genie Chat</h2>
+            <span class="panel-sub-badge">MCP Tools Live</span>
+          </div>
           <div class="quick-prompts">
-            <button class="btn btn-xs" onclick="sendQuick('Order something spicy under 300 in under 30 mins')">Spicy &lt; ₹300</button>
-            <button class="btn btn-xs" onclick="sendQuick('Get me a light jain lunch')">Light Jain</button>
-            <button class="btn btn-xs" onclick="sendQuick('I want prawn curry')">Prawn Curry (Test Block)</button>
-            <button class="btn btn-xs" onclick="sendQuick('Preview my order')">Preview Order</button>
+            <button class="btn btn-xs btn-prompt" onclick="sendQuick('Order something spicy under 300 in under 30 mins')">Spicy &lt; ₹300</button>
+            <button class="btn btn-xs btn-prompt" onclick="sendQuick('Get me a light jain lunch')">Light Jain</button>
+            <button class="btn btn-xs btn-prompt" onclick="sendQuick('I want prawn curry')">Prawn Curry (Test Block)</button>
+            <button class="btn btn-xs btn-prompt" onclick="sendQuick('Preview my order')">Preview Order</button>
           </div>
         </div>
 

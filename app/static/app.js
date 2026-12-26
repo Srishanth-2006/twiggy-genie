@@ -462,8 +462,10 @@ function renderOrderBox(order, notice = "") {
     </div>
     <div class="order-meta muted">${metaParts.join(" · ")}</div>
     <div class="progress-wrap ${isCancelled ? "is-cancelled" : ""}" aria-label="Order progress: ${escapeHtml(statusText)}">
-      <div class="progress-track">
-        <div class="progress-fill" style="width: ${fillPct}%"></div>
+      <div class="progress-rail">
+        <div class="progress-track">
+          <div class="progress-fill" style="width: ${fillPct}%"></div>
+        </div>
       </div>
       <div class="progress-steps">${stepsHtml}</div>
     </div>
@@ -519,16 +521,15 @@ function renderTrace(trace) {
 }
 
 (async function init() {
-  if (authToken) {
-    try {
-      const me = await apiFetch("/api/auth/me");
-      setAuthUI(me);
-      await refreshCart();
-      return;
-    } catch (_) {
-      logout();
-      return;
-    }
+  if (!authToken) {
+    showScreen("welcome");
+    return;
   }
-  showScreen("welcome");
+  try {
+    const me = await apiFetch("/api/auth/me");
+    setAuthUI(me);
+    await refreshCart();
+  } catch (_) {
+    logout();
+  }
 })();
