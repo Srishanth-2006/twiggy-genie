@@ -1,6 +1,92 @@
 let authToken = localStorage.getItem("tg_token") || "";
 let chatHistory = [];
 let lastOrderId = null;
+let lastOrderData = null;
+
+const ORDER_STEPS = [
+  { key: "PLACED", label: "Placed" },
+  { key: "ACCEPTED", label: "Accepted" },
+  { key: "PREPARING", label: "Preparing" },
+  { key: "OUT_FOR_DELIVERY", label: "Out for delivery" },
+  { key: "DELIVERED", label: "Delivered" },
+];
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatInlineMarkdown(escapedLine) {
+  return escapedLine
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+}
+
+function formatChatMarkdown(rawText) {
+  // Always escape raw model/data text first before building safe structural tags.
+  const escaped = escapeHtml(rawText);
+  const lines = escaped.split(/\r?\n/);
+  const parts = [];
+  let listType = null;
+  let paragraphLines = [];
+
+  function flushParagraph() {
+    if (!paragraphLines.length) return;
+    parts.push(`<p>${paragraphLines.join("<br/>")}</p>`);
+    paragraphLines = [];
+  }
+
+  function closeList() {
+    if (!listType) return;
+    parts.push(`</${listType}>`);
+    listType = null;
+  }
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushParagraph();
+      closeList();
+      continue;
+    }
+
+    const ulMatch = line.match(/^\s*(?:[-*]|•)\s+(.+)$/);
+    if (ulMatch) {
+      flushParagraph();
+      if (listType !== "ul") {
+        closeList();
+        listType = "ul";
+        parts.push("<ul>");
+      }
+      parts.push(`<li>${formatInlineMarkdown(ulMatch[1])}</li>`);
+      continue;
+    }
+
+    const olMatch = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (olMatch) {
+      flushParagraph();
+      if (listType !== "ol") {
+        closeList();
+        listType = "ol";
+        parts.push("<ol>");
+      }
+      parts.push(`<li>${formatInlineMarkdown(olMatch[1])}</li>`);
+      continue;
+    }
+
+    closeList();
+    paragraphLines.push(formatInlineMarkdown(trimmed));
+  }
+
+  flushParagraph();
+  closeList();
+
+  return parts.join("") || `<p>${escaped}</p>`;
+}
 
 async function apiFetch(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
@@ -46,6 +132,9 @@ async function loginWithCreds(email, password) {
     authToken = data.token;
     localStorage.setItem("tg_token", authToken);
     chatHistory = [];
+    lastOrderId = null;
+    lastOrderData = null;
+    document.getElementById("orderStatusBox").classList.add("hidden");
     setAuthUI(data.user);
     appendMsg("system", `Logged in as ${data.user.name} (${data.user.city}, diet: ${data.user.diet}).`);
     await refreshCart();
@@ -58,15 +147,40 @@ function logout() {
   authToken = "";
   localStorage.removeItem("tg_token");
   chatHistory = [];
+  lastOrderId = null;
+  lastOrderData = null;
   setAuthUI(null);
   renderCart({ items: [], subtotal: 0 });
+  const box = document.getElementById("orderStatusBox");
+  box.classList.add("hidden");
+  box.innerHTML = "";
 }
 
 function appendMsg(role, text) {
   const box = document.getElementById("chatMessages");
   const div = document.createElement("div");
   div.className = `msg msg-${role}`;
-  div.textContent = text;
+  if (role === "model") {
+    div.innerHTML = formatChatMarkdown(text);
+  } else {
+    div.textContent = text;
+  }
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  return div;
+}
+
+function appendTypingIndicator() {
+  const box = document.getElementById("chatMessages");
+  const div = document.createElement("div");
+  div.className = "msg msg-model msg-typing";
+  div.setAttribute("aria-live", "polite");
+  div.innerHTML = `
+    <span class="typing-indicator" aria-hidden="true">
+      <span></span><span></span><span></span>
+    </span>
+    <span class="typing-label">Genie is typing…</span>
+  `;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
   return div;
@@ -89,7 +203,8 @@ async function handleChatSubmit(e) {
 
   input.value = "";
   appendMsg("user", message);
-  const thinkingEl = appendMsg("model", "Thinking...");
+  const thinkingEl = appendTypingIndicator();
+  const chatBox = document.getElementById("chatMessages");
   document.getElementById("sendBtn").disabled = true;
 
   try {
@@ -97,7 +212,10 @@ async function handleChatSubmit(e) {
       method: "POST",
       body: JSON.stringify({ message, history: chatHistory }),
     });
-    thinkingEl.textContent = data.reply;
+    thinkingEl.className = "msg msg-model";
+    thinkingEl.innerHTML = formatChatMarkdown(data.reply || "");
+    chatBox.scrollTop = chatBox.scrollHeight;
+
     chatHistory.push({ role: "user", text: message });
     chatHistory.push({ role: "model", text: data.reply });
     renderTrace(data.tool_trace || []);
@@ -113,6 +231,7 @@ async function handleChatSubmit(e) {
       }
     }
   } catch (err) {
+    thinkingEl.className = "msg msg-model msg-error";
     thinkingEl.textContent = `Error: ${err.message}`;
   } finally {
     document.getElementById("sendBtn").disabled = false;
@@ -130,17 +249,25 @@ async function refreshCart() {
 function renderCart(cart) {
   const el = document.getElementById("cartContent");
   if (!cart || !cart.items || cart.items.length === 0) {
-    el.innerHTML = `<p class="muted">Cart is empty.</p>`;
+    el.innerHTML = `
+      <div class="empty-card">
+        <p class="muted">Cart is empty. Ask Genie for a dish to build an order.</p>
+      </div>
+    `;
     return;
   }
+
   const rows = cart.items
     .map(
       (it) => `<div class="cart-item">
-        <div>
-          <strong>${it.name}</strong> <span class="muted">(${it.dish_id})</span><br/>
-          <span class="muted">Qty ${it.quantity} × ₹${it.unit_price}</span>
+        <div class="cart-item-info">
+          <div class="cart-item-title">
+            <strong>${escapeHtml(it.name)}</strong>
+            <span class="pill-id">${escapeHtml(it.dish_id)}</span>
+          </div>
+          <div class="muted cart-item-meta">Qty ${escapeHtml(it.quantity)} × ₹${escapeHtml(it.unit_price)}</div>
         </div>
-        <div>₹${it.line_total}</div>
+        <div class="cart-item-price">₹${escapeHtml(it.line_total)}</div>
       </div>`
     )
     .join("");
@@ -149,17 +276,34 @@ function renderCart(cart) {
     ? `<span class="badge badge-warn">&gt; ₹2,000 Double-Confirm</span>`
     : "";
   const quoteInfo = cart.active_quote
-    ? `<p class="muted" style="margin-top:0.35rem">Active Quote: <code>${cart.active_quote.confirmation_id}</code></p>`
+    ? `<div class="quote-banner">
+        <span class="muted">Active Quote</span>
+        <code>${escapeHtml(cart.active_quote.confirmation_id)}</code>
+      </div>`
     : "";
 
   el.innerHTML = `
-    <div class="muted" style="margin-bottom:0.35rem">${cart.restaurant_name || ""} · ETA ~${cart.eta_minutes} min ${reconfirmBadge}</div>
-    ${rows}
-    <div class="cart-summary"><span>Subtotal</span><span>₹${cart.subtotal}</span></div>
-    ${quoteInfo}
-    <div class="cart-actions">
-      <button class="btn btn-xs" onclick="sendQuick('Preview my order')">Preview Order</button>
-      <button class="btn btn-xs" onclick="clearCartUI()">Clear Cart</button>
+    <div class="status-card cart-card">
+      <div class="card-top">
+        <div>
+          <div class="card-eyebrow">Active Cart</div>
+          <div class="card-title">${escapeHtml(cart.restaurant_name || "Selected Restaurant")}</div>
+        </div>
+        <div class="card-badges">
+          <span class="badge">ETA ~${escapeHtml(cart.eta_minutes)} min</span>
+          ${reconfirmBadge}
+        </div>
+      </div>
+      <div class="cart-items-list">${rows}</div>
+      <div class="cart-summary">
+        <span>Subtotal</span>
+        <span>₹${escapeHtml(cart.subtotal)}</span>
+      </div>
+      ${quoteInfo}
+      <div class="cart-actions">
+        <button class="btn btn-xs btn-accent-soft" onclick="sendQuick('Preview my order')">Preview Order</button>
+        <button class="btn btn-xs" onclick="clearCartUI()">Clear Cart</button>
+      </div>
     </div>
   `;
 }
@@ -170,26 +314,108 @@ async function clearCartUI() {
   renderCart(cart);
 }
 
-function renderOrderBox(order) {
+function renderOrderBox(order, notice = "") {
   const box = document.getElementById("orderStatusBox");
+  if (!order || !order.order_id) {
+    if (lastOrderData && notice) {
+      renderOrderBox(lastOrderData, notice);
+    }
+    return;
+  }
+
+  const merged = { ...(lastOrderData || {}), ...order };
+  lastOrderData = merged;
+  lastOrderId = merged.order_id;
+
+  const status = String(merged.status || "PLACED").toUpperCase();
+  const isCancelled = status === "CANCELLED";
+  const isDelivered = status === "DELIVERED";
+  const stepIndex = ORDER_STEPS.findIndex((s) => s.key === status);
+  const activeStep = stepIndex >= 0 ? stepIndex : 0;
+  const fillPct = isCancelled ? 100 : Math.round((activeStep / (ORDER_STEPS.length - 1)) * 100);
+
+  let statusBadgeClass = "badge-ok";
+  let statusText = ORDER_STEPS[activeStep]?.label || status;
+  if (isCancelled) {
+    statusBadgeClass = "badge-danger";
+    statusText = "Cancelled";
+  }
+
+  const stepsHtml = ORDER_STEPS.map((step, idx) => {
+    let cls = "step-node";
+    if (isCancelled) {
+      cls += " is-cancelled";
+    } else if (idx < activeStep || isDelivered) {
+      cls += " is-done";
+    } else if (idx === activeStep) {
+      cls += " is-active";
+    }
+    return `
+      <div class="${cls}">
+        <span class="step-dot"></span>
+        <span class="step-label">${escapeHtml(step.label)}</span>
+      </div>
+    `;
+  }).join("");
+
+  const noticeHtml = notice
+    ? `<div class="order-alert">${escapeHtml(notice)}</div>`
+    : isCancelled && merged.message
+      ? `<div class="order-alert">${escapeHtml(merged.message)}</div>`
+      : "";
+
+  const metaParts = [`Total: ₹${escapeHtml(merged.total_amount)}`];
+  if (merged.eta_minutes !== undefined && merged.eta_minutes !== null && !isCancelled && !isDelivered) {
+    metaParts.push(`ETA ~${escapeHtml(merged.eta_minutes)} min`);
+  }
+  if (merged.delivery_address) {
+    metaParts.push(`Address: ${escapeHtml(merged.delivery_address)}`);
+  }
+
+  box.className = `order-box status-card ${isCancelled ? "order-cancelled" : "order-active"}`;
   box.classList.remove("hidden");
   box.innerHTML = `
-    <strong>Order ${order.order_id}</strong> · <span class="badge badge-ok">${order.status}</span><br/>
-    <span class="muted">Total: ₹${order.total_amount} · Address: ${order.delivery_address || ""}</span>
-    <div style="margin-top:0.4rem; display:flex; gap:0.4rem;">
-      <button class="btn btn-xs" onclick="trackOrderUI('${order.order_id}')">Track</button>
-      <button class="btn btn-xs" onclick="cancelOrderUI('${order.order_id}')">Cancel</button>
+    <div class="card-top">
+      <div>
+        <div class="card-eyebrow">Order Status</div>
+        <div class="card-title">Order ${escapeHtml(merged.order_id)}</div>
+      </div>
+      <span class="badge ${statusBadgeClass}">${escapeHtml(statusText)}</span>
+    </div>
+    <div class="order-meta muted">${metaParts.join(" · ")}</div>
+    <div class="progress-wrap ${isCancelled ? "is-cancelled" : ""}" aria-label="Order progress: ${escapeHtml(statusText)}">
+      <div class="progress-track">
+        <div class="progress-fill" style="width: ${fillPct}%"></div>
+      </div>
+      <div class="progress-steps">${stepsHtml}</div>
+    </div>
+    ${noticeHtml}
+    <div class="order-actions">
+      <button class="btn btn-xs" onclick="trackOrderUI('${escapeHtml(merged.order_id)}')">Track</button>
+      <button class="btn btn-xs" onclick="cancelOrderUI('${escapeHtml(merged.order_id)}')">Cancel</button>
     </div>
   `;
 }
 
 async function trackOrderUI(orderId) {
-  const res = await apiFetch(`/api/orders/${orderId}`);
+  const res = await apiFetch(`/api/orders/${encodeURIComponent(orderId)}`);
+  if (res.blocked) {
+    renderOrderBox(lastOrderData, res.suggestion || res.reason || "Unable to track order.");
+    return;
+  }
   renderOrderBox(res);
 }
 
 async function cancelOrderUI(orderId) {
-  const res = await apiFetch(`/api/orders/${orderId}/cancel`, { method: "POST" });
+  const res = await apiFetch(`/api/orders/${encodeURIComponent(orderId)}/cancel`, { method: "POST" });
+  if (res.blocked) {
+    if (res.details && res.details.status && lastOrderData) {
+      renderOrderBox({ ...lastOrderData, status: res.details.status }, res.suggestion || res.reason);
+    } else {
+      renderOrderBox(lastOrderData, res.suggestion || res.reason || "Order cannot be cancelled.");
+    }
+    return;
+  }
   renderOrderBox(res);
 }
 
@@ -204,11 +430,11 @@ function renderTrace(trace) {
   list.innerHTML = trace
     .map((t) => {
       const badge = t.blocked
-        ? `<span class="badge badge-danger">BLOCKED: ${t.result?.reason || "GUARDRAIL"}</span>`
+        ? `<span class="badge badge-danger">BLOCKED: ${escapeHtml(t.result?.reason || "GUARDRAIL")}</span>`
         : `<span class="badge badge-ok">OK</span>`;
       return `<div class="trace-item ${t.blocked ? "blocked" : ""}">
-        <div class="trace-head"><span>${t.tool}(${JSON.stringify(t.args || {})})</span>${badge}</div>
-        <pre>${JSON.stringify(t.result, null, 2)}</pre>
+        <div class="trace-head"><span>${escapeHtml(t.tool)}(${escapeHtml(JSON.stringify(t.args || {}))})</span>${badge}</div>
+        <pre>${escapeHtml(JSON.stringify(t.result, null, 2))}</pre>
       </div>`;
     })
     .join("");
