@@ -1,5 +1,6 @@
 import base64
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -342,7 +343,8 @@ def transcribe_voice(
             ],
         )
         raw_text = (resp.text or "").strip()
-        text = "" if raw_text.upper() in {"NO_SPEECH", "NONE", "SILENCE", '""', "''"} else raw_text
+        is_silence = raw_text.upper() in {"NO_SPEECH", "NONE", "SILENCE", '""', "''"} or bool(re.fullmatch(r"[\d:.\-\s]*", raw_text))
+        text = "" if is_silence else raw_text
         return {"text": text}
     except APIError as exc:
         raise HTTPException(status_code=502, detail=f"Voice transcription unavailable ({exc}).")
