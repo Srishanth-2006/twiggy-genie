@@ -4,83 +4,201 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Twiggy Genie — Safe AI Food Ordering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo">🧞</span>
-      <div>
-        <h1>Twiggy Genie</h1>
-        <p class="subtitle">Diet &amp; Allergen-Safe AI Food Ordering · MCP + Guardrails</p>
+  <!-- Screen 1: Welcome -->
+  <section id="welcomeScreen" class="screen screen-stage is-active" aria-label="Welcome">
+    <div class="ambient-grid" aria-hidden="true"></div>
+    <div class="stage-inner welcome-wrap">
+      <div class="welcome-brand-row">
+        <span class="brand-mark" aria-hidden="true">🧞</span>
+        <span class="kicker">Model Context Protocol · Guardrailed Ordering</span>
+      </div>
+
+      <h1 class="welcome-title">Twiggy <span>Genie</span></h1>
+      <p class="welcome-tagline">
+        Order food through conversational AI with server-enforced dietary safety, explicit confirmation, and live tool visibility.
+      </p>
+
+      <div class="welcome-cta-row">
+        <button id="getStartedBtn" type="button" class="btn-pill-cta" onclick="goToLogin()">
+          <span>Get started</span>
+          <span class="cta-arr" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12h14"></path>
+              <path d="m13 6 6 6-6 6"></path>
+            </svg>
+          </span>
+        </button>
+      </div>
+
+      <div class="feature-grid">
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+          </div>
+          <h2>Diet &amp; allergy safety</h2>
+          <p>Hard-coded backend gates filter Veg, Jain, Eggetarian, Non-Veg, and allergens across search, menu, cart, and checkout.</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+          </div>
+          <h2>Confirm before ordering</h2>
+          <p>Every order requires an active quote preview and explicit user confirmation, with two-step approval above ₹2,000.</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 17l6-6-6-6"></path>
+              <path d="M12 19h8"></path>
+            </svg>
+          </div>
+          <h2>Works over MCP</h2>
+          <p>Runs over Bearer-authenticated Model Context Protocol tools with delivery addresses bound strictly on the server.</p>
+        </article>
       </div>
     </div>
+  </section>
 
-    <div class="auth-bar" id="authBar">
-      <div id="loggedOutControls" class="auth-controls">
-        <button class="btn btn-chip" onclick="demoLogin('veg@twiggy.local')">Veg (BLR · Peanut)</button>
-        <button class="btn btn-chip" onclick="demoLogin('jain@twiggy.local')">Jain (BOM)</button>
-        <button class="btn btn-chip" onclick="demoLogin('nonveg@twiggy.local')">Non-Veg (CHN · Shellfish)</button>
-        <input id="emailInput" type="email" placeholder="email" />
-        <input id="passwordInput" type="password" placeholder="password" />
-        <button class="btn btn-primary" onclick="manualLogin()">Login</button>
-      </div>
-      <div id="loggedInProfile" class="profile-pill hidden">
-        <span id="profileSummary"></span>
-        <button class="btn btn-ghost" onclick="logout()">Logout</button>
+  <!-- Screen 2: Login -->
+  <section id="loginScreen" class="screen screen-stage hidden" aria-label="Login">
+    <div class="ambient-grid" aria-hidden="true"></div>
+    <div class="stage-inner login-wrap">
+      <div class="login-card">
+        <div class="login-card-head">
+          <button id="backToWelcomeBtn" type="button" class="btn btn-ghost btn-xs" onclick="goToWelcome()">← Back</button>
+          <span class="kicker">Account Access</span>
+        </div>
+
+        <div class="login-title-row">
+          <span class="brand-mark brand-mark-sm" aria-hidden="true">🧞</span>
+          <div>
+            <h2>Sign in to Twiggy Genie</h2>
+            <p class="muted">Pick a demo dietary profile or enter your account credentials.</p>
+          </div>
+        </div>
+
+        <div id="loggedOutControls" class="login-controls">
+          <div class="login-section-label">Demo Profiles</div>
+          <div class="demo-grid">
+            <button type="button" class="demo-card-btn" onclick="demoLogin('veg@twiggy.local')">
+              <span class="demo-name">Veg (BLR · Peanut)</span>
+              <span class="demo-sub">Bengaluru · Avoids peanut</span>
+            </button>
+            <button type="button" class="demo-card-btn" onclick="demoLogin('jain@twiggy.local')">
+              <span class="demo-name">Jain (BOM)</span>
+              <span class="demo-sub">Mumbai · Strict Jain-friendly</span>
+            </button>
+            <button type="button" class="demo-card-btn" onclick="demoLogin('nonveg@twiggy.local')">
+              <span class="demo-name">Non-Veg (CHN · Shellfish)</span>
+              <span class="demo-sub">Chennai · Avoids shellfish</span>
+            </button>
+          </div>
+
+          <div class="login-divider"><span>or sign in with email</span></div>
+
+          <form class="manual-login-form" onsubmit="handleManualLoginSubmit(event)">
+            <div class="field-group">
+              <label for="emailInput">Email</label>
+              <input id="emailInput" type="email" placeholder="you@twiggy.local" autocomplete="username" />
+            </div>
+            <div class="field-group">
+              <label for="passwordInput">Password</label>
+              <input id="passwordInput" type="password" placeholder="password" autocomplete="current-password" />
+            </div>
+            <div id="loginError" class="login-error hidden" role="alert"></div>
+            <button type="submit" class="btn btn-primary btn-full" onclick="manualLogin()">Login</button>
+          </form>
+        </div>
       </div>
     </div>
-  </header>
+  </section>
 
-  <main class="split-layout">
-    <!-- Left: Chat -->
-    <section class="panel chat-panel">
-      <div class="panel-header">
-        <h2>Genie Chat</h2>
-        <div class="quick-prompts">
-          <button class="btn btn-xs" onclick="sendQuick('Order something spicy under 300 in under 30 mins')">Spicy &lt; ₹300</button>
-          <button class="btn btn-xs" onclick="sendQuick('Get me a light jain lunch')">Light Jain</button>
-          <button class="btn btn-xs" onclick="sendQuick('I want prawn curry')">Prawn Curry (Test Block)</button>
-          <button class="btn btn-xs" onclick="sendQuick('Preview my order')">Preview Order</button>
+  <!-- Screen 3: Dashboard -->
+  <section id="dashboardScreen" class="screen dashboard-screen hidden" aria-label="Dashboard">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark brand-mark-sm" aria-hidden="true">🧞</span>
+        <div>
+          <div class="brand-name">Twiggy Genie</div>
+          <p class="subtitle">Diet &amp; Allergen-Safe AI Food Ordering · MCP + Guardrails</p>
         </div>
       </div>
 
-      <div id="chatMessages" class="chat-messages">
-        <div class="msg msg-system">
-          Select a demo profile above (or log in) to start ordering safely with Twiggy Genie.
+      <div class="auth-bar" id="authBar">
+        <div id="loggedInProfile" class="profile-pill hidden">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="profileSummary"></span>
+          <button class="btn btn-ghost btn-xs" onclick="logout()">Logout</button>
         </div>
       </div>
+    </header>
 
-      <form id="chatForm" class="chat-input-row" onsubmit="handleChatSubmit(event)">
-        <input id="chatInput" type="text" placeholder="Ask Twiggy Genie (e.g., 'spicy veg dinner under 300')..." autocomplete="off" />
-        <button type="submit" id="sendBtn" class="btn btn-primary">Send</button>
-      </form>
-    </section>
-
-    <!-- Right: Cart + Trace -->
-    <aside class="right-column">
-      <section class="panel cart-panel">
+    <main class="split-layout">
+      <!-- Left: Main Chat Panel -->
+      <section class="panel chat-panel">
         <div class="panel-header">
-          <h2>Live Cart &amp; Order</h2>
-          <button class="btn btn-xs btn-ghost" onclick="refreshCart()">Refresh</button>
+          <h2>Genie Chat</h2>
+          <div class="quick-prompts">
+            <button class="btn btn-xs" onclick="sendQuick('Order something spicy under 300 in under 30 mins')">Spicy &lt; ₹300</button>
+            <button class="btn btn-xs" onclick="sendQuick('Get me a light jain lunch')">Light Jain</button>
+            <button class="btn btn-xs" onclick="sendQuick('I want prawn curry')">Prawn Curry (Test Block)</button>
+            <button class="btn btn-xs" onclick="sendQuick('Preview my order')">Preview Order</button>
+          </div>
         </div>
-        <div id="cartContent" class="cart-body">
-          <p class="muted">Cart is empty.</p>
+
+        <div id="chatMessages" class="chat-messages">
+          <div class="msg msg-system">
+            Ask Genie for a meal, edit your cart, or test dietary guardrails.
+          </div>
         </div>
-        <div id="orderStatusBox" class="order-box hidden"></div>
+
+        <form id="chatForm" class="chat-input-row" onsubmit="handleChatSubmit(event)">
+          <input id="chatInput" type="text" placeholder="Ask Twiggy Genie (e.g., 'spicy veg dinner under 300')..." autocomplete="off" />
+          <button type="submit" id="sendBtn" class="btn btn-primary">Send</button>
+        </form>
       </section>
 
-      <section class="panel trace-panel">
-        <div class="panel-header">
-          <h2>Tool-Call &amp; Guardrail Trace</h2>
-          <span id="traceCount" class="badge">0 calls</span>
-        </div>
-        <div id="traceList" class="trace-list">
-          <p class="muted">Tool calls and guardrail blocks will appear here.</p>
-        </div>
-      </section>
-    </aside>
-  </main>
+      <!-- Right: Cart + Order Status (top) & Tool Trace (below) -->
+      <aside class="right-column">
+        <section class="panel cart-panel">
+          <div class="panel-header">
+            <h2>Live Cart &amp; Order</h2>
+            <button class="btn btn-xs btn-ghost" onclick="refreshCart()">Refresh</button>
+          </div>
+          <div id="cartContent" class="cart-body">
+            <div class="empty-card">
+              <p class="muted">Cart is empty. Ask Genie for a dish to build an order.</p>
+            </div>
+          </div>
+          <div id="orderStatusBox" class="order-box hidden"></div>
+        </section>
+
+        <section class="panel trace-panel">
+          <div class="panel-header">
+            <h2>Tool-Call &amp; Guardrail Trace</h2>
+            <span id="traceCount" class="badge">0 calls</span>
+          </div>
+          <div id="traceList" class="trace-list">
+            <p class="muted">Tool calls and guardrail blocks will appear here.</p>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </section>
 
   <script src="/static/app.js"></script>
 </body>

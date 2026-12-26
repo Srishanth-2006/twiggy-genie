@@ -88,6 +88,50 @@ function formatChatMarkdown(rawText) {
   return parts.join("") || `<p>${escaped}</p>`;
 }
 
+function showScreen(screenName) {
+  const map = {
+    welcome: document.getElementById("welcomeScreen"),
+    login: document.getElementById("loginScreen"),
+    dashboard: document.getElementById("dashboardScreen"),
+  };
+  Object.entries(map).forEach(([key, el]) => {
+    if (!el) return;
+    if (key === screenName) {
+      el.classList.remove("hidden");
+      el.classList.add("is-active");
+    } else {
+      el.classList.add("hidden");
+      el.classList.remove("is-active");
+    }
+  });
+}
+
+function goToWelcome() {
+  clearLoginError();
+  showScreen("welcome");
+}
+
+function goToLogin() {
+  clearLoginError();
+  showScreen("login");
+}
+
+function setLoginError(msg) {
+  const el = document.getElementById("loginError");
+  if (!el) return;
+  if (!msg) {
+    el.textContent = "";
+    el.classList.add("hidden");
+  } else {
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  }
+}
+
+function clearLoginError() {
+  setLoginError("");
+}
+
 async function apiFetch(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
@@ -102,13 +146,15 @@ function setAuthUI(profile) {
   const inEl = document.getElementById("loggedInProfile");
   const sumEl = document.getElementById("profileSummary");
   if (profile) {
-    outEl.classList.add("hidden");
+    if (outEl) outEl.classList.add("hidden");
     inEl.classList.remove("hidden");
     const algs = profile.allergens && profile.allergens.length ? profile.allergens.join(", ") : "none";
     sumEl.textContent = `${profile.name} · ${profile.city} · diet=${profile.diet} · avoid=[${algs}]`;
+    showScreen("dashboard");
   } else {
-    outEl.classList.remove("hidden");
+    if (outEl) outEl.classList.remove("hidden");
     inEl.classList.add("hidden");
+    sumEl.textContent = "";
   }
 }
 
@@ -116,14 +162,43 @@ async function demoLogin(email) {
   await loginWithCreds(email, "password123");
 }
 
+function handleManualLoginSubmit(e) {
+  e.preventDefault();
+}
+
 async function manualLogin() {
   const email = document.getElementById("emailInput").value.trim();
   const password = document.getElementById("passwordInput").value;
-  if (!email || !password) return;
+  if (!email || !password) {
+    setLoginError("Please enter both email and password.");
+    return;
+  }
   await loginWithCreds(email, password);
 }
 
+function resetDashboardPanels() {
+  const chatBox = document.getElementById("chatMessages");
+  if (chatBox) {
+    chatBox.innerHTML = `<div class="msg msg-system">Ask Genie for a meal, edit your cart, or test dietary guardrails.</div>`;
+  }
+  const traceList = document.getElementById("traceList");
+  const traceCount = document.getElementById("traceCount");
+  if (traceList) {
+    traceList.innerHTML = `<p class="muted">Tool calls and guardrail blocks will appear here.</p>`;
+  }
+  if (traceCount) {
+    traceCount.textContent = "0 calls";
+  }
+  const orderBox = document.getElementById("orderStatusBox");
+  if (orderBox) {
+    orderBox.classList.add("hidden");
+    orderBox.innerHTML = "";
+  }
+  renderCart({ items: [], subtotal: 0 });
+}
+
 async function loginWithCreds(email, password) {
+  clearLoginError();
   try {
     const data = await apiFetch("/api/auth/login", {
       method: "POST",
@@ -134,12 +209,12 @@ async function loginWithCreds(email, password) {
     chatHistory = [];
     lastOrderId = null;
     lastOrderData = null;
-    document.getElementById("orderStatusBox").classList.add("hidden");
+    resetDashboardPanels();
     setAuthUI(data.user);
     appendMsg("system", `Logged in as ${data.user.name} (${data.user.city}, diet: ${data.user.diet}).`);
     await refreshCart();
   } catch (err) {
-    appendMsg("system", `Login failed: ${err.message}`);
+    setLoginError(`Login failed: ${err.message}`);
   }
 }
 
@@ -149,11 +224,10 @@ function logout() {
   chatHistory = [];
   lastOrderId = null;
   lastOrderData = null;
+  resetDashboardPanels();
   setAuthUI(null);
-  renderCart({ items: [], subtotal: 0 });
-  const box = document.getElementById("orderStatusBox");
-  box.classList.add("hidden");
-  box.innerHTML = "";
+  clearLoginError();
+  showScreen("login");
 }
 
 function appendMsg(role, text) {
@@ -195,6 +269,7 @@ async function handleChatSubmit(e) {
   e.preventDefault();
   if (!authToken) {
     appendMsg("system", "Please log in or pick a demo profile first.");
+    showScreen("login");
     return;
   }
   const input = document.getElementById("chatInput");
@@ -248,6 +323,7 @@ async function refreshCart() {
 
 function renderCart(cart) {
   const el = document.getElementById("cartContent");
+  if (!el) return;
   if (!cart || !cart.items || cart.items.length === 0) {
     el.innerHTML = `
       <div class="empty-card">
@@ -316,6 +392,7 @@ async function clearCartUI() {
 
 function renderOrderBox(order, notice = "") {
   const box = document.getElementById("orderStatusBox");
+  if (!box) return;
   if (!order || !order.order_id) {
     if (lastOrderData && notice) {
       renderOrderBox(lastOrderData, notice);
@@ -446,8 +523,11 @@ function renderTrace(trace) {
       const me = await apiFetch("/api/auth/me");
       setAuthUI(me);
       await refreshCart();
+      return;
     } catch (_) {
       logout();
+      return;
     }
   }
+  showScreen("welcome");
 })();
