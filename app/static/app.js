@@ -164,6 +164,7 @@ async function demoLogin(email) {
 
 function handleManualLoginSubmit(e) {
   e.preventDefault();
+  manualLogin();
 }
 
 async function manualLogin() {
