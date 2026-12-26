@@ -201,58 +201,143 @@
         <div id="loggedInProfile" class="profile-pill hidden">
           <span class="status-dot" aria-hidden="true"></span>
           <span id="profileSummary"></span>
+          <div id="profileShields" class="profile-shields"></div>
           <button class="btn btn-ghost btn-xs" onclick="logout()">Logout</button>
         </div>
       </div>
     </header>
 
-    <main class="split-layout">
+    <!-- Dynamic Telemetry & Animated MCP Circuit Flow Strip -->
+    <div id="telemetryStrip" class="telemetry-strip">
+      <div class="circuit-flow" id="circuitFlow" aria-label="Live request signal path">
+        <span class="circuit-node is-lit">Chat</span>
+        <svg class="circuit-svg" viewBox="0 0 80 12" aria-hidden="true">
+          <line class="circuit-line" x1="2" y1="6" x2="78" y2="6" />
+        </svg>
+        <span class="circuit-node">Guardrails</span>
+        <svg class="circuit-svg" viewBox="0 0 80 12" aria-hidden="true">
+          <line class="circuit-line" x1="2" y1="6" x2="78" y2="6" />
+        </svg>
+        <span class="circuit-node">Cart &amp; Order</span>
+      </div>
+
+      <div class="telemetry-metrics">
+        <div class="metric-chip">
+          <span class="metric-label">MCP Calls</span>
+          <span id="statCalls" class="metric-val">0</span>
+        </div>
+        <div class="metric-chip">
+          <span class="metric-label">Blocked</span>
+          <span id="statBlocked" class="metric-val">0</span>
+        </div>
+        <div class="metric-chip">
+          <span class="metric-label">Cart</span>
+          <span id="statCart" class="metric-val">₹0</span>
+        </div>
+        <div class="metric-chip metric-stage">
+          <span class="metric-label">Stage</span>
+          <span id="statStage" class="metric-val">Ready</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Workspace View Switcher -->
+    <div class="mobile-dash-tabs" role="tablist" aria-label="Dashboard sections">
+      <button type="button" class="mob-tab is-active" data-tab="chat" onclick="switchMobileTab('chat')">Genie Chat</button>
+      <button type="button" class="mob-tab" data-tab="cart" onclick="switchMobileTab('cart')">Cart &amp; Order</button>
+      <button type="button" class="mob-tab" data-tab="trace" onclick="switchMobileTab('trace')">Trace</button>
+    </div>
+
+    <main class="split-layout" data-mobile-tab="chat">
       <!-- Left: Main Chat Panel -->
-      <section class="panel chat-panel">
+      <section class="panel chat-panel" data-panel="chat">
         <div class="panel-header">
           <div class="panel-title-group">
             <h2>Genie Chat</h2>
             <span class="panel-sub-badge">MCP Tools Live</span>
           </div>
-          <div class="quick-prompts">
-            <button class="btn btn-xs btn-prompt" onclick="sendQuick('Order something spicy under 300 in under 30 mins')">Spicy &lt; ₹300</button>
-            <button class="btn btn-xs btn-prompt" onclick="sendQuick('Get me a light jain lunch')">Light Jain</button>
-            <button class="btn btn-xs btn-prompt" onclick="sendQuick('I want prawn curry')">Prawn Curry (Test Block)</button>
-            <button class="btn btn-xs btn-prompt" onclick="sendQuick('Preview my order')">Preview Order</button>
-          </div>
+          <span id="chatStateHint" class="panel-hint muted">Ready for your order</span>
         </div>
 
         <div id="chatMessages" class="chat-messages">
           <div class="msg msg-system">
             Ask Genie for a meal, edit your cart, or test dietary guardrails.
           </div>
+          <div id="starterDeck" class="starter-deck" aria-label="Quick starter prompts">
+            <button type="button" class="starter-card" onclick="sendQuick('Order something spicy under 300 in under 30 mins')">
+              <span class="starter-kicker">01 · Discover</span>
+              <strong>Spicy meal under ₹300</strong>
+              <span class="muted">Find open spots with ETA under 30 mins</span>
+            </button>
+            <button type="button" class="starter-card" onclick="sendQuick('Get me a light jain lunch')">
+              <span class="starter-kicker">02 · Dietary</span>
+              <strong>Light Jain / mild option</strong>
+              <span class="muted">Filters by spice_level_max=2 &amp; profile</span>
+            </button>
+            <button type="button" class="starter-card starter-warn" onclick="sendQuick('I want prawn curry')">
+              <span class="starter-kicker">03 · Guardrail Test</span>
+              <strong>Test allergen / diet block</strong>
+              <span class="muted">Try prawn curry against server filters</span>
+            </button>
+            <button type="button" class="starter-card" onclick="sendQuick('Preview my order')">
+              <span class="starter-kicker">04 · Checkout</span>
+              <strong>Preview active cart</strong>
+              <span class="muted">Lock a quote &amp; get confirmation_id</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="prompt-dock" aria-label="Suggested quick prompts">
+          <button type="button" class="btn btn-xs btn-prompt" onclick="sendQuick('Order something spicy under 300 in under 30 mins')">Spicy &lt; ₹300</button>
+          <button type="button" class="btn btn-xs btn-prompt" onclick="sendQuick('Get me a light jain lunch')">Light Jain</button>
+          <button type="button" class="btn btn-xs btn-prompt" onclick="sendQuick('I want prawn curry')">Prawn Curry (Test Block)</button>
+          <button type="button" class="btn btn-xs btn-prompt" onclick="sendQuick('Preview my order')">Preview Order</button>
         </div>
 
         <form id="chatForm" class="chat-input-row" onsubmit="handleChatSubmit(event)">
           <input id="chatInput" type="text" placeholder="Ask Twiggy Genie (e.g., 'spicy veg dinner under 300')..." autocomplete="off" />
-          <button type="submit" id="sendBtn" class="btn btn-primary">Send</button>
+          <button type="submit" id="sendBtn" class="btn btn-primary btn-leaf">Send</button>
         </form>
       </section>
 
       <!-- Right: Cart + Order Status (top) & Tool Trace (below) -->
       <aside class="right-column">
-        <section class="panel cart-panel">
+        <section class="panel cart-panel" data-panel="cart">
           <div class="panel-header">
-            <h2>Live Cart &amp; Order</h2>
+            <div class="panel-title-group">
+              <h2>Live Cart &amp; Order</h2>
+              <span id="cartJourneyBadge" class="panel-sub-badge">Step 1 · Browse</span>
+            </div>
             <button class="btn btn-xs btn-ghost" onclick="refreshCart()">Refresh</button>
           </div>
+
+          <!-- 4-step Checkout Journey Bar -->
+          <div class="journey-bar" id="journeyBar" aria-label="Checkout journey stage">
+            <div class="journey-step is-active" data-step="discover"><span>1</span>Discover</div>
+            <div class="journey-step" data-step="cart"><span>2</span>Cart Ready</div>
+            <div class="journey-step" data-step="quote"><span>3</span>Quote Locked</div>
+            <div class="journey-step" data-step="placed"><span>4</span>Order Live</div>
+          </div>
+
           <div id="cartContent" class="cart-body">
             <div class="empty-card">
-              <p class="muted">Cart is empty. Ask Genie for a dish to build an order.</p>
+              <p class="muted">Cart is empty. Pick a starter card or ask Genie for a dish.</p>
             </div>
           </div>
           <div id="orderStatusBox" class="order-box hidden"></div>
         </section>
 
-        <section class="panel trace-panel">
+        <section class="panel trace-panel" data-panel="trace">
           <div class="panel-header">
-            <h2>Tool-Call &amp; Guardrail Trace</h2>
-            <span id="traceCount" class="badge">0 calls</span>
+            <div class="panel-title-group">
+              <h2>Tool-Call &amp; Guardrail Trace</h2>
+              <span id="traceCount" class="badge">0 calls</span>
+            </div>
+            <div class="trace-filters" role="tablist" aria-label="Filter trace calls">
+              <button type="button" class="trace-filter-btn is-active" data-filter="all" onclick="setTraceFilter('all')">All</button>
+              <button type="button" class="trace-filter-btn" data-filter="ok" onclick="setTraceFilter('ok')">Allowed</button>
+              <button type="button" class="trace-filter-btn" data-filter="blocked" onclick="setTraceFilter('blocked')">Blocked</button>
+            </div>
           </div>
           <div id="traceList" class="trace-list">
             <p class="muted">Tool calls and guardrail blocks will appear here.</p>

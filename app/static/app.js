@@ -2,6 +2,11 @@ let authToken = localStorage.getItem("tg_token") || "";
 let chatHistory = [];
 let lastOrderId = null;
 let lastOrderData = null;
+let lastCartData = { items: [], subtotal: 0 };
+let lastTrace = [];
+let sessionTotalCalls = 0;
+let sessionBlockedCalls = 0;
+let traceFilter = "all";
 
 const ORDER_STEPS = [
   { key: "PLACED", label: "Placed" },
@@ -116,6 +121,14 @@ function goToLogin() {
   showScreen("login");
 }
 
+function switchMobileTab(tabName) {
+  const layout = document.querySelector(".split-layout");
+  if (layout) layout.setAttribute("data-mobile-tab", tabName);
+  document.querySelectorAll(".mob-tab").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.getAttribute("data-tab") === tabName);
+  });
+}
+
 function setLoginError(msg) {
   const el = document.getElementById("loginError");
   if (!el) return;
@@ -145,16 +158,82 @@ function setAuthUI(profile) {
   const outEl = document.getElementById("loggedOutControls");
   const inEl = document.getElementById("loggedInProfile");
   const sumEl = document.getElementById("profileSummary");
+  const shieldsEl = document.getElementById("profileShields");
   if (profile) {
     if (outEl) outEl.classList.add("hidden");
     inEl.classList.remove("hidden");
-    const algs = profile.allergens && profile.allergens.length ? profile.allergens.join(", ") : "none";
-    sumEl.textContent = `${profile.name} · ${profile.city} · diet=${profile.diet} · avoid=[${algs}]`;
+    const algs = profile.allergens && profile.allergens.length ? profile.allergens : [];
+    sumEl.textContent = `${profile.name} · ${profile.city}`;
+    if (shieldsEl) {
+      const algText = algs.length ? `Avoid: ${algs.join(", ")}` : "No allergens";
+      shieldsEl.innerHTML = `
+        <span class="shield-chip shield-diet">${escapeHtml(String(profile.diet || "").toUpperCase())}</span>
+        <span class="shield-chip">${escapeHtml(algText)}</span>
+      `;
+    }
     showScreen("dashboard");
   } else {
     if (outEl) outEl.classList.remove("hidden");
     inEl.classList.add("hidden");
     sumEl.textContent = "";
+    if (shieldsEl) shieldsEl.innerHTML = "";
+  }
+}
+
+function updateTelemetryAndJourney() {
+  const callsEl = document.getElementById("statCalls");
+  const blockedEl = document.getElementById("statBlocked");
+  const cartEl = document.getElementById("statCart");
+  const stageEl = document.getElementById("statStage");
+  const badgeEl = document.getElementById("cartJourneyBadge");
+
+  const subtotal = Number(lastCartData?.subtotal || 0);
+  if (callsEl) callsEl.textContent = String(sessionTotalCalls);
+  if (blockedEl) {
+    blockedEl.textContent = String(sessionBlockedCalls);
+    blockedEl.classList.toggle("is-alert", sessionBlockedCalls > 0);
+  }
+  if (cartEl) cartEl.textContent = `₹${subtotal}`;
+
+  let currentStep = "discover";
+  let stageText = "Ready";
+  let badgeText = "Step 1 · Browse";
+
+  if (lastOrderData && lastOrderData.order_id && String(lastOrderData.status).toUpperCase() !== "CANCELLED") {
+    currentStep = "placed";
+    stageText = String(lastOrderData.status || "PLACED");
+    badgeText = "Step 4 · Order Live";
+  } else if (lastCartData && lastCartData.active_quote) {
+    currentStep = "quote";
+    stageText = "Quote Locked";
+    badgeText = "Step 3 · Quote Ready";
+  } else if (lastCartData && Array.isArray(lastCartData.items) && lastCartData.items.length > 0) {
+    currentStep = "cart";
+    stageText = "In Cart";
+    badgeText = "Step 2 · Cart Ready";
+  } else if (lastOrderData && String(lastOrderData.status).toUpperCase() === "CANCELLED") {
+    stageText = "Cancelled";
+  }
+
+  if (stageEl) stageEl.textContent = stageText;
+  if (badgeEl) badgeEl.textContent = badgeText;
+
+  const order = ["discover", "cart", "quote", "placed"];
+  const activeIdx = order.indexOf(currentStep);
+  document.querySelectorAll("#journeyBar .journey-step").forEach((el) => {
+    const step = el.getAttribute("data-step");
+    const idx = order.indexOf(step);
+    el.classList.toggle("is-done", idx < activeIdx);
+    el.classList.toggle("is-active", idx === activeIdx);
+  });
+}
+
+function setCircuitProcessing(active) {
+  const flow = document.getElementById("circuitFlow");
+  const hint = document.getElementById("chatStateHint");
+  if (flow) flow.classList.toggle("is-processing", active);
+  if (hint) {
+    hint.textContent = active ? "Running MCP tools & guardrails…" : "Ready for your order";
   }
 }
 
@@ -177,25 +256,58 @@ async function manualLogin() {
   await loginWithCreds(email, password);
 }
 
+function createStarterDeckHTML() {
+  return `
+    <div id="starterDeck" class="starter-deck" aria-label="Quick starter prompts">
+      <button type="button" class="starter-card" onclick="sendQuick('Order something spicy under 300 in under 30 mins')">
+        <span class="starter-kicker">01 · Discover</span>
+        <strong>Spicy meal under ₹300</strong>
+        <span class="muted">Find open spots with ETA under 30 mins</span>
+      </button>
+      <button type="button" class="starter-card" onclick="sendQuick('Get me a light jain lunch')">
+        <span class="starter-kicker">02 · Dietary</span>
+        <strong>Light Jain / mild option</strong>
+        <span class="muted">Filters by spice_level_max=2 &amp; profile</span>
+      </button>
+      <button type="button" class="starter-card starter-warn" onclick="sendQuick('I want prawn curry')">
+        <span class="starter-kicker">03 · Guardrail Test</span>
+        <strong>Test allergen / diet block</strong>
+        <span class="muted">Try prawn curry against server filters</span>
+      </button>
+      <button type="button" class="starter-card" onclick="sendQuick('Preview my order')">
+        <span class="starter-kicker">04 · Checkout</span>
+        <strong>Preview active cart</strong>
+        <span class="muted">Lock a quote &amp; get confirmation_id</span>
+      </button>
+    </div>
+  `;
+}
+
 function resetDashboardPanels() {
+  lastTrace = [];
+  sessionTotalCalls = 0;
+  sessionBlockedCalls = 0;
+  traceFilter = "all";
+  lastCartData = { items: [], subtotal: 0 };
+
   const chatBox = document.getElementById("chatMessages");
   if (chatBox) {
-    chatBox.innerHTML = `<div class="msg msg-system">Ask Genie for a meal, edit your cart, or test dietary guardrails.</div>`;
+    chatBox.innerHTML = `
+      <div class="msg msg-system">Ask Genie for a meal, edit your cart, or test dietary guardrails.</div>
+      ${createStarterDeckHTML()}
+    `;
   }
-  const traceList = document.getElementById("traceList");
-  const traceCount = document.getElementById("traceCount");
-  if (traceList) {
-    traceList.innerHTML = `<p class="muted">Tool calls and guardrail blocks will appear here.</p>`;
-  }
-  if (traceCount) {
-    traceCount.textContent = "0 calls";
-  }
+  setTraceFilter("all");
+  renderTrace([]);
   const orderBox = document.getElementById("orderStatusBox");
   if (orderBox) {
     orderBox.classList.add("hidden");
     orderBox.innerHTML = "";
   }
   renderCart({ items: [], subtotal: 0 });
+  switchMobileTab("chat");
+  setCircuitProcessing(false);
+  updateTelemetryAndJourney();
 }
 
 async function loginWithCreds(email, password) {
@@ -231,6 +343,11 @@ function logout() {
   showScreen("login");
 }
 
+function removeStarterDeck() {
+  const deck = document.getElementById("starterDeck");
+  if (deck) deck.remove();
+}
+
 function appendMsg(role, text) {
   const box = document.getElementById("chatMessages");
   const div = document.createElement("div");
@@ -262,6 +379,7 @@ function appendTypingIndicator() {
 }
 
 function sendQuick(text) {
+  switchMobileTab("chat");
   document.getElementById("chatInput").value = text;
   handleChatSubmit(new Event("submit"));
 }
@@ -277,11 +395,13 @@ async function handleChatSubmit(e) {
   const message = input.value.trim();
   if (!message) return;
 
+  removeStarterDeck();
   input.value = "";
   appendMsg("user", message);
   const thinkingEl = appendTypingIndicator();
   const chatBox = document.getElementById("chatMessages");
   document.getElementById("sendBtn").disabled = true;
+  setCircuitProcessing(true);
 
   try {
     const data = await apiFetch("/api/chat", {
@@ -294,10 +414,14 @@ async function handleChatSubmit(e) {
 
     chatHistory.push({ role: "user", text: message });
     chatHistory.push({ role: "model", text: data.reply });
-    renderTrace(data.tool_trace || []);
+
+    const turnTrace = data.tool_trace || [];
+    sessionTotalCalls += turnTrace.length;
+    sessionBlockedCalls += turnTrace.filter((t) => Boolean(t.blocked)).length;
+    renderTrace(turnTrace);
     if (data.cart) renderCart(data.cart);
 
-    for (const t of data.tool_trace || []) {
+    for (const t of turnTrace) {
       if (t.tool === "place_order" && t.result && t.result.order_id) {
         lastOrderId = t.result.order_id;
         renderOrderBox(t.result);
@@ -306,11 +430,13 @@ async function handleChatSubmit(e) {
         renderOrderBox(t.result);
       }
     }
+    updateTelemetryAndJourney();
   } catch (err) {
     thinkingEl.className = "msg msg-model msg-error";
     thinkingEl.textContent = `Error: ${err.message}`;
   } finally {
     document.getElementById("sendBtn").disabled = false;
+    setCircuitProcessing(false);
   }
 }
 
@@ -322,15 +448,42 @@ async function refreshCart() {
   } catch (_) {}
 }
 
+async function updateCartQtyUI(dishId, nextQty) {
+  if (!authToken) return;
+  try {
+    let cart;
+    if (nextQty <= 0) {
+      cart = await apiFetch(`/api/cart/items/${encodeURIComponent(dishId)}`, { method: "DELETE" });
+    } else {
+      cart = await apiFetch(`/api/cart/items/${encodeURIComponent(dishId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ dish_id: dishId, quantity: nextQty }),
+      });
+    }
+    if (cart && !cart.blocked) {
+      renderCart(cart);
+    }
+  } catch (_) {
+    await refreshCart();
+  }
+}
+
+async function removeCartItemUI(dishId) {
+  await updateCartQtyUI(dishId, 0);
+}
+
 function renderCart(cart) {
   const el = document.getElementById("cartContent");
   if (!el) return;
+  lastCartData = cart || { items: [], subtotal: 0 };
+
   if (!cart || !cart.items || cart.items.length === 0) {
     el.innerHTML = `
       <div class="empty-card">
-        <p class="muted">Cart is empty. Ask Genie for a dish to build an order.</p>
+        <p class="muted">Cart is empty. Pick a starter card or ask Genie for a dish.</p>
       </div>
     `;
+    updateTelemetryAndJourney();
     return;
   }
 
@@ -342,9 +495,16 @@ function renderCart(cart) {
             <strong>${escapeHtml(it.name)}</strong>
             <span class="pill-id">${escapeHtml(it.dish_id)}</span>
           </div>
-          <div class="muted cart-item-meta">Qty ${escapeHtml(it.quantity)} × ₹${escapeHtml(it.unit_price)}</div>
+          <div class="muted cart-item-meta">₹${escapeHtml(it.unit_price)} each</div>
         </div>
-        <div class="cart-item-price">₹${escapeHtml(it.line_total)}</div>
+        <div class="cart-item-right">
+          <div class="qty-stepper" aria-label="Quantity controls for ${escapeHtml(it.name)}">
+            <button type="button" class="qty-btn" title="Decrease quantity" onclick="updateCartQtyUI('${escapeHtml(it.dish_id)}', ${Number(it.quantity) - 1})">−</button>
+            <span class="qty-num">${escapeHtml(it.quantity)}</span>
+            <button type="button" class="qty-btn" title="Increase quantity" onclick="updateCartQtyUI('${escapeHtml(it.dish_id)}', ${Number(it.quantity) + 1})">+</button>
+          </div>
+          <div class="cart-item-price">₹${escapeHtml(it.line_total)}</div>
+        </div>
       </div>`
     )
     .join("");
@@ -378,11 +538,12 @@ function renderCart(cart) {
       </div>
       ${quoteInfo}
       <div class="cart-actions">
-        <button class="btn btn-xs btn-accent-soft" onclick="sendQuick('Preview my order')">Preview Order</button>
+        <button class="btn btn-xs btn-accent-soft btn-leaf" onclick="sendQuick('Preview my order')">Preview Order</button>
         <button class="btn btn-xs" onclick="clearCartUI()">Clear Cart</button>
       </div>
     </div>
   `;
+  updateTelemetryAndJourney();
 }
 
 async function clearCartUI() {
@@ -475,6 +636,7 @@ function renderOrderBox(order, notice = "") {
       <button class="btn btn-xs" onclick="cancelOrderUI('${escapeHtml(merged.order_id)}')">Cancel</button>
     </div>
   `;
+  updateTelemetryAndJourney();
 }
 
 async function trackOrderUI(orderId) {
@@ -499,25 +661,85 @@ async function cancelOrderUI(orderId) {
   renderOrderBox(res);
 }
 
+function summarizeTraceCall(t) {
+  const res = t.result || {};
+  if (t.blocked) return res.reason || "GUARDRAIL";
+  if (t.tool === "search_restaurants") {
+    const cnt = Array.isArray(res.restaurants) ? res.restaurants.length : (res.count ?? "ok");
+    return `${t.args?.city || "city"} · ${cnt} open`;
+  }
+  if (t.tool === "get_menu") {
+    const cnt = Array.isArray(res.dishes) ? res.dishes.length : "ok";
+    return `${t.args?.restaurant_id || ""} · ${cnt} safe dishes`;
+  }
+  if (t.tool === "add_to_cart" || t.tool === "update_cart_item") {
+    return `${t.args?.dish_id || ""} × ${t.args?.quantity ?? 1}`;
+  }
+  if (t.tool === "preview_order") {
+    return res.confirmation_id ? `₹${res.total_amount} · ${res.confirmation_id}` : "preview";
+  }
+  if (t.tool === "place_order" || t.tool === "track_order" || t.tool === "cancel_order") {
+    return res.order_id ? `${res.order_id} · ${res.status}` : "done";
+  }
+  return "ok";
+}
+
+function setTraceFilter(mode) {
+  traceFilter = mode;
+  document.querySelectorAll(".trace-filter-btn").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.getAttribute("data-filter") === mode);
+  });
+  renderTrace(lastTrace);
+}
+
 function renderTrace(trace) {
+  lastTrace = Array.isArray(trace) ? trace : [];
   const list = document.getElementById("traceList");
   const countEl = document.getElementById("traceCount");
-  countEl.textContent = `${trace.length} calls`;
-  if (!trace.length) {
-    list.innerHTML = `<p class="muted">No tool calls in last turn.</p>`;
+  if (!list || !countEl) return;
+
+  countEl.textContent = `${lastTrace.length} calls`;
+  const filtered = lastTrace.filter((t) => {
+    if (traceFilter === "ok") return !t.blocked;
+    if (traceFilter === "blocked") return Boolean(t.blocked);
+    return true;
+  });
+
+  if (!lastTrace.length) {
+    list.innerHTML = `<p class="muted">Tool calls and guardrail blocks will appear here.</p>`;
     return;
   }
-  list.innerHTML = trace
+  if (!filtered.length) {
+    list.innerHTML = `<p class="muted">No ${escapeHtml(traceFilter)} tool calls in the latest turn.</p>`;
+    return;
+  }
+
+  list.innerHTML = `<div class="trace-timeline">${filtered
     .map((t) => {
       const badge = t.blocked
         ? `<span class="badge badge-danger">BLOCKED: ${escapeHtml(t.result?.reason || "GUARDRAIL")}</span>`
         : `<span class="badge badge-ok">OK</span>`;
-      return `<div class="trace-item ${t.blocked ? "blocked" : ""}">
-        <div class="trace-head"><span>${escapeHtml(t.tool)}(${escapeHtml(JSON.stringify(t.args || {}))})</span>${badge}</div>
-        <pre>${escapeHtml(JSON.stringify(t.result, null, 2))}</pre>
-      </div>`;
+      const summary = summarizeTraceCall(t);
+      const openAttr = t.blocked ? " open" : "";
+      return `<details class="trace-item ${t.blocked ? "blocked" : ""}"${openAttr}>
+        <summary class="trace-summary">
+          <span class="trace-node-dot" aria-hidden="true"></span>
+          <span class="trace-main-meta">
+            <span class="trace-tool-name">${escapeHtml(t.tool)}</span>
+            <span class="trace-sub">${escapeHtml(summary)}</span>
+          </span>
+          <span class="trace-right">
+            ${badge}
+            <span class="trace-chevron" aria-hidden="true">▾</span>
+          </span>
+        </summary>
+        <div class="trace-detail-body">
+          <div class="trace-args">args: <code>${escapeHtml(JSON.stringify(t.args || {}))}</code></div>
+          <pre>${escapeHtml(JSON.stringify(t.result, null, 2))}</pre>
+        </div>
+      </details>`;
     })
-    .join("");
+    .join("")}</div>`;
 }
 
 (async function init() {
