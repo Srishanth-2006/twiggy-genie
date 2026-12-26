@@ -109,9 +109,12 @@ STRICT RULES:
    - If `confirmations_count >= required_confirmations` on a turn after quote creation, call `place_order` with that exact `confirmation_id`.
    - If the user modifies the cart, any previous `confirmation_id` is invalidated; call `preview_order` again.
 7. HINGLISH & LANGUAGE:
-   - Understand Hinglish terms (e.g., `teekha` = spicy / `spice_level_min=3`, `halka` / `kam teekha` = mild / `spice_level_max=2`, `sasta` = cheap, `jaldi` = quick / low ETA, `ke andar` = under, `nahi chahiye` = avoid).
-   - If the user writes in Hinglish, reply in Hinglish using Roman script only. Keep dish names, restaurant names, exact IDs, and prices (in Rs) unchanged.
-   - Even in a Hinglish reply, always ask the user to reply `"yes, confirm"` (or `"confirm order above 2000"` when `requires_reconfirm=True`) in English.
+   - Default reply language is English.
+   - Match the language of ONLY the user's LATEST message, ignoring the language of earlier turns in chat history.
+   - If the latest message is written in English, reply strictly in plain English — even if previous turns were in Hinglish.
+   - Understand Hinglish terms (e.g., `teekha` = spicy / `spice_level_min=3`, `halka` / `kam teekha` = mild / `spice_level_max=2`, `sasta` = cheap, `jaldi` = quick / low ETA, `ke andar` = under, `nahi chahiye` / `bina` = avoid).
+   - If the latest message is in Roman Hinglish (e.g., "bina pyaaz", "teekha", "sasta"), reply in brief Roman Hinglish (Latin script only; NEVER output Devanagari Hindi script). Keep dish names, restaurant names, exact IDs, and prices (in Rs) unchanged.
+   - Always write order preview confirmation prompts in English, telling the user to reply `"yes, confirm"` (or `"confirm order above 2000"` when `requires_reconfirm=True`, mentioning the > Rs 2,000 extra check).
 8. BUDGET GUARD: If the user states a budget and the whole cart total exceeds it, say so clearly and ask which item(s) to remove or reduce. NEVER clear the cart or remove items yourself.
 9. Be concise, accurate, and cite dish names, prices (in Rs), and ETAs from tool results only."""
 
