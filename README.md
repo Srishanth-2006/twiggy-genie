@@ -58,7 +58,7 @@ Pass `Authorization: Bearer <token>` on `/mcp/` (Streamable HTTP) and `/api/*`.
 - [x] `/mcp/` Streamable HTTP server (10 tools: 8 required + 2 cart helpers) with Bearer auth
 - [x] Gemini tool-calling agent (`google-genai`: `gemini-3.5-flash-lite` primary, `gemini-3.6-flash` fallback, `20s` per-call timeout, `429`/`503`/`504` backoff)
 - [x] Split-screen vanilla HTML/CSS/JS UI with live cart & guardrail trace
-- [x] Voice input & read-aloud (`SpeechRecognition` `en-IN` mic populating chat input without auto-send + off-by-default `speechSynthesis` speaker toggle with Markdown stripped, hidden mic when unsupported, readable permission/error status, and cancel on logout) — **tested in Chromium** (embedded Chromium webview)
+- [x] Voice input & read-aloud (`SpeechRecognition` `en-IN` mic populating chat input without auto-send + off-by-default `speechSynthesis` speaker toggle with Markdown stripped, hidden mic when unsupported, readable permission/error status, and cancel on logout) — **tested in Antigravity (embedded Chromium webview); other browsers not tested** (embedded webviews lack Chrome's cloud speech key and surface a readable `network` error on mic start)
 - [x] Time-of-day food suggestions (`GET /api/suggestions`): deterministic read-only IST (`UTC+05:30`) meal windows (`Breakfast`, `Lunch`, `Snacks`, `Dinner`, `Late night`) filtered by city, open restaurants, diet, allergens, and `user.budget` — **time-of-day only, no weather, no LLM calls**
 - [x] M6 evaluation, `--stub` strictness proof, multi-turn scenarios & 6 stress tests (`python -m evals.run_evals`)
 - [ ] **Streaming Chat (G1): Not Implemented** — `POST /api/chat` returns a single JSON payload `{reply, tool_trace, cart}` rather than token-by-token SSE streaming.
