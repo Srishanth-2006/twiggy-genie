@@ -10,9 +10,19 @@ let traceFilter = "all";
 let speakerEnabled = false;
 let recognition = null;
 let isListening = false;
+let preferMediaRecorder = false;
+let mediaRecorder = null;
+let mediaStream = null;
+let mediaChunks = [];
+let isRecordingFallback = false;
+let recordStopTimer = null;
 
 function getSpeechRecognitionCtor() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+function canUseMediaRecorder() {
+  return Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === "function" && typeof window.MediaRecorder === "function");
 }
 
 function stripMarkdownForSpeech(text) {
@@ -82,7 +92,24 @@ function stopListening() {
       recognition.abort();
     } catch (_) {}
   }
+  if (recordStopTimer) {
+    clearTimeout(recordStopTimer);
+    recordStopTimer = null;
+  }
+  if (mediaRecorder && isRecordingFallback) {
+    try {
+      mediaRecorder.onstop = null;
+      mediaRecorder.stop();
+    } catch (_) {}
+  }
+  if (mediaStream) {
+    try {
+      mediaStream.getTracks().forEach((t) => t.stop());
+    } catch (_) {}
+    mediaStream = null;
+  }
   isListening = false;
+  isRecordingFallback = false;
   const micBtn = document.getElementById("micBtn");
   if (micBtn) {
     micBtn.textContent = "Mic";
@@ -90,9 +117,130 @@ function stopListening() {
   }
 }
 
+function applyVoiceTranscript(transcript) {
+  const clean = String(transcript || "").trim();
+  if (!clean) return false;
+  const input = document.getElementById("chatInput");
+  if (input) {
+    const existing = input.value.trim();
+    input.value = existing ? `${existing} ${clean}` : clean;
+    input.focus();
+  }
+  setVoiceStatus("Voice captured in chat input. Press Send when ready.", false);
+  return true;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = String(reader.result || "");
+      resolve(res.includes(",") ? res.split(",", 2)[1] : res);
+    };
+    reader.onerror = () => reject(new Error("Could not read recorded audio."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function startMediaRecorderFallback() {
+  if (!canUseMediaRecorder()) {
+    setVoiceStatus("Browser SpeechRecognition failed (cloud speech service unreachable in this webview). Open http://127.0.0.1:8000 in Google Chrome or Microsoft Edge for voice input.", true);
+    return;
+  }
+  if (!authToken) {
+    setVoiceStatus("Please log in first to use audio fallback transcription.", true);
+    return;
+  }
+  const micBtn = document.getElementById("micBtn");
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaChunks = [];
+    const preferredMime = window.MediaRecorder.isTypeSupported && window.MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+    mediaRecorder = preferredMime ? new window.MediaRecorder(mediaStream, { mimeType: preferredMime }) : new window.MediaRecorder(mediaStream);
+
+    mediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) mediaChunks.push(ev.data);
+    };
+
+    mediaRecorder.onstop = async () => {
+      if (recordStopTimer) {
+        clearTimeout(recordStopTimer);
+        recordStopTimer = null;
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+      isRecordingFallback = false;
+      if (micBtn) {
+        micBtn.textContent = "Mic";
+        micBtn.classList.remove("is-listening");
+      }
+
+      const mimeType = mediaRecorder.mimeType || "audio/webm";
+      const blob = new Blob(mediaChunks, { type: mimeType });
+      mediaChunks = [];
+      if (!blob.size) {
+        setVoiceStatus("No audio captured. Please try speaking again.", true);
+        return;
+      }
+      setVoiceStatus("Transcribing audio (en-IN)...", false);
+      try {
+        const audioBase64 = await blobToBase64(blob);
+        const res = await apiFetch("/api/voice/transcribe", {
+          method: "POST",
+          body: JSON.stringify({ audio_base64: audioBase64, mime_type: mimeType }),
+        });
+        if (!applyVoiceTranscript(res.text)) {
+          setVoiceStatus("No speech detected. Please try speaking again.", true);
+        }
+      } catch (err) {
+        setVoiceStatus(`Voice transcription failed: ${err.message}`, true);
+      }
+    };
+
+    isRecordingFallback = true;
+    mediaRecorder.start();
+    if (micBtn) {
+      micBtn.textContent = "Stop";
+      micBtn.classList.add("is-listening");
+    }
+    setVoiceStatus("Recording (en-IN)... Click Stop when done.", false);
+    recordStopTimer = setTimeout(() => {
+      if (mediaRecorder && isRecordingFallback) {
+        try { mediaRecorder.stop(); } catch (_) {}
+      }
+    }, 15000);
+  } catch (err) {
+    isRecordingFallback = false;
+    if (micBtn) {
+      micBtn.textContent = "Mic";
+      micBtn.classList.remove("is-listening");
+    }
+    const name = err?.name || "";
+    if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") {
+      setVoiceStatus("Microphone permission denied. Please allow mic access in your browser settings (or open http://127.0.0.1:8000 in Chrome/Edge).", true);
+    } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+      setVoiceStatus("No microphone found. Connect a microphone and try again.", true);
+    } else {
+      setVoiceStatus(`Could not access microphone: ${err.message || name}`, true);
+    }
+  }
+}
+
 function toggleMic() {
+  if (isRecordingFallback && mediaRecorder) {
+    try {
+      mediaRecorder.stop();
+    } catch (_) {}
+    return;
+  }
+
   const Ctor = getSpeechRecognitionCtor();
-  if (!Ctor) return;
+  if (!Ctor || preferMediaRecorder) {
+    startMediaRecorderFallback();
+    return;
+  }
 
   if (isListening && recognition) {
     try {
@@ -102,6 +250,7 @@ function toggleMic() {
   }
 
   let hadError = false;
+  let switchedToFallback = false;
   recognition = new Ctor();
   recognition.lang = "en-IN";
   recognition.interimResults = false;
@@ -119,21 +268,19 @@ function toggleMic() {
 
   recognition.onresult = (event) => {
     const transcript = event?.results?.[0]?.[0]?.transcript?.trim() || "";
-    if (transcript) {
-      const input = document.getElementById("chatInput");
-      if (input) {
-        const existing = input.value.trim();
-        input.value = existing ? `${existing} ${transcript}` : transcript;
-        input.focus();
-      }
-      setVoiceStatus("Voice captured in chat input. Press Send when ready.", false);
-    }
+    applyVoiceTranscript(transcript);
   };
 
   recognition.onerror = (event) => {
     hadError = true;
     const code = event?.error || "unknown";
-    if (code === "not-allowed" || code === "service-not-allowed") {
+    if (code === "network") {
+      // Embedded Chromium webviews expose webkitSpeechRecognition without Chrome's Google Speech key; fall back automatically.
+      preferMediaRecorder = true;
+      switchedToFallback = true;
+      isListening = false;
+      startMediaRecorderFallback();
+    } else if (code === "not-allowed" || code === "service-not-allowed") {
       setVoiceStatus("Microphone permission denied. Please allow mic access in your browser settings.", true);
     } else if (code === "no-speech") {
       setVoiceStatus("No speech detected. Please try speaking again.", true);
@@ -149,6 +296,7 @@ function toggleMic() {
 
   recognition.onend = () => {
     isListening = false;
+    if (switchedToFallback) return;
     const micBtn = document.getElementById("micBtn");
     if (micBtn) {
       micBtn.textContent = "Mic";
@@ -172,7 +320,7 @@ function toggleMic() {
 function initVoiceControls() {
   const micBtn = document.getElementById("micBtn");
   if (micBtn) {
-    if (getSpeechRecognitionCtor()) {
+    if (getSpeechRecognitionCtor() || canUseMediaRecorder()) {
       micBtn.classList.remove("hidden");
     } else {
       micBtn.classList.add("hidden");
